@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repo-owned Pi 1.0.4 RPC readiness patch. Setup integration is explicit: this
+# Repo-owned Pi 1.7.0 RPC readiness patch. Setup integration is explicit: this
 # helper never discovers or modifies an installation unless given its directory.
 set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,30 +50,30 @@ case "$identity_matches" in
   *) exit 2 ;;
 esac
 version="$(jq -r '.version // empty' "$package/package.json")" || exit 2
-[[ "$version" == 1.0.4 ]] || refuse unsupported_version "Unsupported Pi runtime $version: RPC readiness was NOT installed."
+[[ "$version" == 1.7.0 ]] || refuse unsupported_version "Unsupported Pi runtime $version: RPC readiness was NOT installed."
 safe_asset node_modules/@earendil-works/pi-agent-core/package.json
 [[ -e "$package/node_modules/@earendil-works/pi-agent-core/package.json" ]] || refuse missing_identity 'Pi core package identity is absent.'
 [[ -r "$package/node_modules/@earendil-works/pi-agent-core/package.json" ]] || exit 2
-identity_matches="$(jq -r 'type == "object" and .name == "@earendil-works/pi-agent-core" and .version == "1.0.4"' "$package/node_modules/@earendil-works/pi-agent-core/package.json")" || exit 2
+identity_matches="$(jq -r 'type == "object" and .name == "@earendil-works/pi-agent-core" and .version == "1.7.0"' "$package/node_modules/@earendil-works/pi-agent-core/package.json")" || exit 2
 case "$identity_matches" in
   true) ;;
   false) refuse unsupported_core 'Unsupported pi-agent-core identity/version; RPC readiness was NOT installed.' ;;
   *) exit 2 ;;
 esac
 # Code constants, not configuration. Every asset must be one complete known state.
-manifest='dist/modes/rpc/rpc-mode.js 631697cd35928fc827f4a423538c43ff227b8cbf63c2a2f11060616f55eba6db 2c94d4f9199a43727549e05340bb470187bbfb88eb5cf1064b5cce937222db26
-dist/core/extensions/runner.js 258f142bc56cc84d953ef6146222e5ff3a94cc908592a1b3d075d34bbcd68b36 1e3c4d77b26ed992fc7e52345cb72149ea151d7a13e0406916ec5b9a9ba651a0
-dist/core/extensions/types.d.ts 5e43b8423ee2454959b987007292fd1514fe168dbe58a04d9b9d951b10bf2123 5bc29e42bea796655a952ef8f10ee11a477e94b343557c3633dd58c330728836
-dist/core/extensions/runner.d.ts 6aef77e094e73abd7e508850e45c58e244ab2d5db6c4f6278d8652ea9ded2bb1 e3a9d664834825d295749400c7bc25a1fea36a93d60cedfc944951bd946ee878
-dist/core/extensions/index.d.ts fe5661c6cd9a948293f0f1d1db5a052dcc60493f6b1f68349a7ab96987b10e40 be234465e27bb6a5ee132ad0d92c22b56997ddbddda710c24c0beb6d21c2cca1
-dist/index.d.ts b254e36846b1dcc64ce1a8ba72e23fb410df4aa4408ba8c23e69e5b3f934e3cc 2fd98e3a4d015bde403fd73ddb9442901de9156587fa40ede06a513c88a02529
-dist/core/agent-session.js 9898d8a44ba68d495b0f6e78f888116a6496d7c1b5d1bb568e3028c3b1413977 cfc99c6d94c84a29876421961ce6455ec7543f39e896c09c60283d7bdd7156ec
-dist/core/agent-session.d.ts 55815291e2a543ea55fbac4549874a80424c370160507ccbc70f16d5551f60a7 665393feb6084a2851b4364ccddc25dfc10931e064c4adae2755bd73c9eff2b4
-dist/core/nested-tool-calls.js 4a492ada9360c4b9e8d1f7a222f1975540c65373ac31a53a6ddb4128063c5973 9ad7e1dff27c484bda9a1678bb8b41b32c04a2abaf2a6488b38bfc11e767b1c0
-dist/core/nested-tool-calls.d.ts 48df2d39bf5e336253601edb8d301a6b058a0a3fd2c9e4eef6c82924c684c9b9 5728b3dc80319787e59be59debbc15bf5f06dfd0114f70a24444ee986b0d45ed
-node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts 9ad54e11f8d74b499d3700c184919388b974fe87b81b806ee044e68b81c7e3ca 0cc4643d7e65fdf884619303fec6918be0859226b0666864cab23552581dfec1
-node_modules/@earendil-works/pi-agent-core/dist/types.d.ts a4cc438f7ec8f75c2170d6190b64db0efb34904b467469d4bd719db0c9973997 f7d128320cf72d7e30d9645e04e14f31e8cab854e595d5c6ad1f00c2864a9db3
-dist/bundle/chunks/chunk-H33F2TZD.js ffefe09d06cc357cade211d8123c971f0327e04f627c08f37e4e97c79da4dd11 7404b900239c89bf1ad498ca43e6d08964f26462a122a2f7bf30ed1fbf54e849'
+manifest='dist/modes/rpc/rpc-mode.js ac22c3fc51f351427a575a703706bc72a191271d736fdd213c55a7e4ca50e20e 03c37c6b15bd88230e4c7926b45fd34f249479db92115d50c8955a9859ee140e
+dist/core/extensions/runner.js f69b040c5144987a467176ccc4bc219423005e93149a569400c95ec6c69164a4 06233585da69da7e4ed70120f55042d70b44472273f99126ccca79de24c0e4fd
+dist/core/extensions/types.d.ts d519fff2a095a6f1691cb1556d7fe0427b64eb18d4761076e4146b992af1fb3c b1281a18a35aab8a8be03292bed1412adac6bb3b77d1e8ab92294638bf3d05c1
+dist/core/extensions/runner.d.ts 70d49293940ade7d2f4372279fd9844a069eab0c4bc95461a88e57068f82fef9 ce88b482cd720530b42cd0ca551f8a38b77b1bc6460678b307b56b98c392d5c9
+dist/core/extensions/index.d.ts 1aed390dcb148f451088d1aae9ba0d6dc515a915db234a99eacba92e97d73f21 7d1f687fd21b99f530cebe9e9473cacfeece095bdd9ea8ad29699c5449a90773
+dist/index.d.ts b896b72effa2ee729087181a294cf93c45abc323daad2aadbda5f449acafa54a 4e5ec3719fcb9e0edd3d6bf9cf1d1d2b2a0ae254174e1fbed6dc49034887f21a
+dist/core/agent-session.js 3b3fd8453952e6c892d80f1e04f38462736c4758681a38ca1a865bf73ccb844f 9bf19fdce1935a8c5efc51832392ad1a61275e3dafcd970c52bae8966a995f56
+dist/core/agent-session.d.ts 9aac1437bb0b1929e59df01f4f7eeacc9b8f3245563feb9f9fed966885537d3d 040a49d51db6b94611e4d3559a63d6279dd80e9074245663200c6a81671554b2
+dist/core/nested-tool-calls.js 62a69500b63b1967e350305aa5f6762345ceb397fe5c5e7f6e6ca6c8fc16c034 bb51fcd46aef8261dbf6676f9032646ef7ecff2a79b8f6a4db359b56f21f585b
+dist/core/nested-tool-calls.d.ts aa9a74c4458655d30a6533d97785ddd62baf865bb6f8f89f9efb7008d5d4bb7c edd3b8463aa23e32dcf94dca4e89130d289f749b85d20d4e29b9ba47f36a296a
+node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts e89ed03d3127d58b8f49b65c4bba0fa5ec3e0a89b67b144f0c70a34e669c97f2 5020829c9d5f79ccf96e8393e9e4f1d4e0cc2d8d7ff224399ca6863ac2ba888a
+node_modules/@earendil-works/pi-agent-core/dist/types.d.ts dbdda5a3f7d873b07c9aa0502ab165672d898c9114767a95c28e987daab0075d 65ce8379e785b3d226c3fe0e8b12fcf3d6171046b5204f1a6697100d0509fdd3
+dist/bundle/chunks/chunk-Q6QBNASS.js d4a719850db037494812e37ee19f73e61fd141a67d7e7e5149a4bf137a24a00e 6f9dfd277e064f0a90e38344be9b2e4b7d3ac0145b044bf4e50d6242357d24e1'
 if [[ "$mode" == --check-json ]]; then
   if command -v sha256sum >/dev/null; then
     manifest_id="$(printf '%s\n' "$manifest" | sha256sum | awk '{print $1}')"
@@ -120,7 +120,7 @@ done <<< "$manifest"
 # relative patch paths away from this verified staging directory.
 (cd "$stage/candidate"; env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_PREFIX \
   GIT_CEILING_DIRECTORIES="$stage" git apply "$repo/pi/patches/rpc-readiness.patch")
-chunk=dist/bundle/chunks/chunk-H33F2TZD.js
+chunk=dist/bundle/chunks/chunk-Q6QBNASS.js
 jq -jn --rawfile code "$stage/original/$chunk" --slurpfile edits "$repo/pi/patches/rpc-readiness-bundle.json" '
   reduce $edits[0][] as $edit ($code;
     split($edit.old) as $parts |

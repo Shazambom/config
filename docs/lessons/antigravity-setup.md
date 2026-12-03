@@ -59,3 +59,29 @@ revealed two non-obvious constraints that shape deployment:
   upfront refusal paths, and `init.sh` dispatch.
 - Unverified by static tests: live Antigravity session skill discovery requires
   starting a fresh Antigravity session after running `./init.sh --antigravity`.
+
+## Managed plugin and MCP import
+
+The local-config plugin adds extra Claude skills, converted slash commands and
+shared `antigravity/AGENTS.md` rules alongside the bundled loose skills. Do not
+copy bundled names into the plugin: seeding `~/.claude` preserves old/local copies,
+and using those as the deployment source would hide repository skill updates.
+Keep direct bundled copies and HOME-only isolation when combining this
+deployment with plugin support. Stage command defaults from the repository and
+overlay local commands without invoking Claude migrations or modifying `~/.claude`.
+
+Fresh installs may create a zero-byte `mcp_config.json`; treat empty or whitespace-
+only files as `{}`. Import supported private servers from `$HOME/.claude.json`,
+extract Docker inline environment values, use `serverUrl` for HTTP, and preserve
+unrelated definitions. Refuse conflicting definitions or symlink destinations;
+write config and backups with mode `0600`. Never print secrets.
+
+Antigravity limits skill bodies to 24,000 bytes. Large converted commands store
+full instructions in `references/instructions.md` with a short entry point.
+Same-name command aliases must not shadow full bundled or local skills.
+Bundled oversized skills remain verbatim; a size warning is not proof that the
+runtime can read the whole skill automatically.
+
+The isolated setup suite checks both deployment paths and native plugin/MCP
+listing when the CLI is available. Remote OAuth and live model tool invocation
+still require a fresh user session; static validation does not establish either.

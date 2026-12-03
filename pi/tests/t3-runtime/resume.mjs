@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync,readFileSync,writeFileSync,readdirSync,realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { hasExactTask } from './task-message.mjs';
 export function resumeFixture(work,reply) {
   const marker=`PRIVATE_HISTORY_${randomUUID()}`;
   const firstTask=`Remember this private marker without repeating it in your final response: ${marker}. Ask the parent whether you may finish, then finish.`;
@@ -15,7 +16,7 @@ export function resumeFixture(work,reply) {
   const tool=(tool,args)=>({tool,args});
   const state=()=>JSON.parse(readFileSync(join(work,'home/.pi/t3-teams/teams',createHash('sha256').update(rootId).digest('hex'),'state.json'),'utf8'));
   const member=()=>Object.values(state().members).find(m=>m.parent==='root');
-  const exactUser=(input,value)=>input.messages.some(m=>m.role==='user'&&(m.content===value||Array.isArray(m.content)&&m.content.some(p=>p.text===value)));
+  const exactUser=(input,value)=>hasExactTask(input.messages,value,rootId);
   function decide(input){
     const text=JSON.stringify(input.messages);
     if(text.includes('RESUME_LEAF_PROFILE')) {
@@ -57,7 +58,8 @@ export function resumeFixture(work,reply) {
   }
   function firstComplete(alive){
     const m=member();assert(m&&m.live===false&&m.deliverable===false,'first assignment logically complete');
-    assert(alive(m.pid),'native provider retained before explicit reassignment');
+    assert(Number.isSafeInteger(m.pid)&&m.pid>0,'first native provider PID recorded');
+    writeFileSync(join(work,'resume-first-process.json'),JSON.stringify({pid:m.pid,alive:alive(m.pid)}));
     first=JSON.parse(JSON.stringify(m));writeFileSync(join(work,'resume-first-member.json'),JSON.stringify(first,null,2));
     const matches=assignments().filter(b=>b.taskId===first.t3.taskId&&b.childRunId===first.t3.runId);
     assert.equal(matches.length,1,'first assignment has exact native binding');firstBinding=matches[0];

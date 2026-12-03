@@ -7,6 +7,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync, realpathSync }
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { leafFixture } from './leaf.mjs';
+import { hasExactTask } from './task-message.mjs';
 import { arenaFixture } from './arena.mjs';
 import { controlsFixture } from './controls.mjs';
 import { permissionFixture } from './permission.mjs';
@@ -215,7 +216,7 @@ try {
   }
   if(!arena) {
   assert(shown.messages.some(m=>m.role==='assistant'&&m.text===initialReply),'CLI-visible exact model reply');
-  assert(requests.some(r=>r.messages.some(m=>m.role==='user'&&(m.content===task||Array.isArray(m.content)&&m.content.some(p=>p.text===task)))),'exact task reached actual Pi provider');
+  assert(requests.some(r=>hasExactTask(r.messages, task)),'exact task and native attribution reached actual Pi provider');
   }
   assert(existsSync(join(work,'pi-pids.txt')),'actual Pi launcher executed');
   await run(['thread','list','--json',...flags],'list');
@@ -223,7 +224,7 @@ try {
   await run(['thread','send',started.threadId,followup,'--json','--wait',...flags],'send',60000);
   const resumed=JSON.parse(await run(['thread','show',started.threadId,'--json',...flags],'show-followup'));
   assert(resumed.messages.some(m=>m.role==='assistant'&&m.text===followupReply),'CLI-visible exact follow-up reply');
-  assert(requests.some(r=>r.messages.some(m=>m.role==='user'&&(m.content===followup||Array.isArray(m.content)&&m.content.some(p=>p.text===followup)))),'exact follow-up reached actual Pi provider');
+  assert(requests.some(r=>hasExactTask(r.messages, followup)),'exact follow-up and native attribution reached actual Pi provider');
   }
   let launcherProof;
   if(process.env.CONFIG_PI_RUNTIME_DIR) {

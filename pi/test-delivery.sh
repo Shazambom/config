@@ -36,7 +36,7 @@ bash "$repo/pi/rpc-readiness.sh" "$work/package" > "$work/prepare-good.log"
 bash "$repo/pi/rpc-readiness.sh" "$work/package" --check-json > "$work/positive-observation.json" 2> "$work/positive-observation.log"
 if bash "$repo/pi/rpc-readiness.sh" "$work/package" --check > "$work/initial-check.log" 2>&1; then
   (cd "$work/package"; GIT_CEILING_DIRECTORIES="$work" git apply -R "$repo/pi/patches/rpc-readiness.patch")
-  chunk=dist/bundle/chunks/chunk-H33F2TZD.js
+  chunk=dist/bundle/chunks/chunk-Q6QBNASS.js
   jq -jn --rawfile code "$work/package/$chunk" --slurpfile edits "$repo/pi/patches/rpc-readiness-bundle.json" '
     reduce $edits[0][] as $edit ($code; split($edit.new) as $parts |
       if ($parts|length) != 2 then error("reverse match") else $parts|join($edit.old) end)

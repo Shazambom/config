@@ -317,3 +317,24 @@ Use exact task/thread/run tuples for identity. Assert no parent inference before
 coordinator creation, while permitting genuine later native completion wakes.
 Record fresh correction issuance rather than counting historical prompt copies.
 Preserve failed evidence and distinguish a diagnostic success from a full test pass.
+
+## Pi 1.7.0 qualification against T3 0.1.11
+
+The installed host attributes tool-origin messages with an exact T3 header. Native
+leaf tests reached the provider but failed a bare-text-only assertion. Preserve
+exact task matching while accepting the known root header or child header naming
+the expected parent. `pi/tests/t3-runtime/task-message.test.mjs` rejects altered
+tasks, wrong parents, wrong roles and malformed headers.
+
+This host also stopped completed child processes before fixture verification.
+Process retention is host-owned, not a requirement for successful completion.
+Record actual PID liveness rather than require every completed child to stay
+alive. Keep completion, membership fencing, late-DM rejection and cleanup checks.
+Controlled-host tests still cover retirement while the child remains alive; do
+not attribute that coverage to an actual-host run whose children have exited.
+
+The corrected same-thread resume fixture observed different first/next provider
+PIDs on T3 0.1.11 while retaining one native child thread, the canonical Pi history
+and the private marker. It still requires exactly one follow-up inference, new
+assignment identities and refusal of stale answers/late peer messages. Attribute
+process-replacement coverage to the observed PIDs, not the test name.

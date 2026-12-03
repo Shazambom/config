@@ -1092,6 +1092,9 @@ instructions. No video tools, extra extensions, or upstream skills are installed
 
 ## Source of truth and portability
 
+For runtime updates, follow the [Pi upgrade runbook](../docs/runbooks/pi-upgrade.md),
+including T3 compatibility checks, deployment verification and recovery.
+
 - `pi/agent/settings.json`: versioned defaults; `setup.sh` adds command paths.
   Installation, discovery, and deployment use Bash; jq handles JSON.
 - `pi/agent/AGENTS.md`: cross-harness/delegation/research instructions.

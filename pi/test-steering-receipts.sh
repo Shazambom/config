@@ -45,7 +45,7 @@ mkdir -p "$lab/driver-home" "$lab/driver-tmp"
 env -i PATH="$path" HOME="$lab/driver-home" TMPDIR="$lab/driver-tmp" PI_OFFLINE=1 LANG=en_US.UTF-8 \
   "$node_bin" "$repo/pi/tests/steering-receipts/standalone.mjs" "$source_dir" "$cli" "$lab/standalone" "$sockets" \
   2>&1 | tee "$lab/standalone.log"
-for scenario in positive drop oldrun fast notice-error; do
+for scenario in positive wrapped malformed malformed-header embedded wrong-parent drop oldrun fast notice-error; do
   work="$lab/native-$scenario"
   mkdir -p "$work/home" "$work/agent" "$work/tmp"
   env -i PATH="$path" HOME="$work/home" PI_CODING_AGENT_DIR="$work/agent" TMPDIR="$work/tmp" PI_OFFLINE=1 LANG=en_US.UTF-8 \

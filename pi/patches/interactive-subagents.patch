@@ -899,7 +899,7 @@ new file mode 100644
 +      const missingActive = profileTools(profile).filter(name => name !== "team_send" && !pi.getActiveTools().includes(name));
 +      if (missingActive.length) reject(`required profile tools unavailable under the native CLI loadout: ${missingActive.join(", ")}`);
 +      signal.throwIfAborted();
-+      await team.start(ctx, { dir: binding.dir, id: memberKey(binding) });
++      await team.start(ctx, { dir: binding.dir, id: memberKey(binding), parentThreadId: identity.parentThreadId });
 +      store = new TeamStore(binding.dir, () => team.isAdmitted());
 +    } else {
 +      const dir = join(base, "teams", hash(identity.threadId));
@@ -1564,7 +1564,7 @@ diff --git a/pi-extension/subagents/team-extension.ts b/pi-extension/subagents/t
 new file mode 100644
 --- /dev/null
 +++ b/pi-extension/subagents/team-extension.ts
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,319 @@
 +import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
 +import { Type } from "@sinclair/typebox";
 +import { TeamStore, effective, peerContext, teamIdentity, processIdentity, type SendArgs, type TeamMessage } from "./team.ts";
@@ -1609,6 +1609,7 @@ new file mode 100644
 +  let stopped = false;
 +  let latest: ExtensionContext;
 +  let identitySessionFile: string | undefined;
++  let nativeParentThreadId: string | undefined;
 +  // Publish only the role established by this owner, bound to current admission.
 +  const identitySnapshot = () => {
 +    try {
@@ -1736,8 +1737,9 @@ new file mode 100644
 +      } finally { if (!interrupted) waits.delete(sent.id); }
 +    },
 +  });
-+  const start = async (ctx: ExtensionContext, nativeIdentity?: { dir: string; id: string }) => {
++  const start = async (ctx: ExtensionContext, nativeIdentity?: { dir: string; id: string; parentThreadId?: string }) => {
 +    identitySessionFile = undefined;
++    nativeParentThreadId = undefined;
 +    unsubscribeExit?.();
 +    if (timer) clearInterval(timer);
 +    invalidateRetirement();
@@ -1783,13 +1785,22 @@ new file mode 100644
 +    timer = setInterval(() => { try { deliver(); } catch { /* Fail closed; the next boundary reports state errors. */ } }, 100);
 +    timer.unref();
 +    identitySessionFile = ctx.sessionManager.getSessionFile();
++    nativeParentThreadId = nativeIdentity?.parentThreadId;
 +  };
 +  pi.on("session_start", async (_event, ctx) => { if (pi.getFlag("t3") !== true) await start(ctx); });
 +  pi.on("input", (event, ctx) => {
 +    invalidateRetirement();
-+    if (!event.text.startsWith("SUBAGENT_MESSAGE_V1:")) return;
++    let input = event.text;
++    // T3 attributes native sends before forwarding them to Pi. Only unwrap the
++    // exact current authenticated parent's header, never a marker embedded in
++    // arbitrary prose. Terminal steering retains its existing wire format.
++    if (pi.getFlag("t3") === true && nativeParentThreadId) {
++      const prefix = `[T3 Code: the agent in T3 thread "${nativeParentThreadId}" sent this message, not the user.]\n\n`;
++      if (input.startsWith(prefix)) input = input.slice(prefix.length);
++    }
++    if (!input.startsWith("SUBAGENT_MESSAGE_V1:")) return;
 +    let envelope: any;
-+    try { envelope = JSON.parse(event.text.slice("SUBAGENT_MESSAGE_V1:".length)); } catch { return; }
++    try { envelope = JSON.parse(input.slice("SUBAGENT_MESSAGE_V1:".length)); } catch { return; }
 +    if (!/^[a-f0-9]{12}$/.test(envelope.messageId) || typeof envelope.message !== "string") return;
 +    if (inputAssignment() && envelope.assignmentId === inputAssignment() && !stopped && admitted() && ctx.sessionManager.getSessionFile() === identitySessionFile && !seen.has("input:" + envelope.messageId)) {
 +      pi.appendEntry("subagent-message-received", { messageId: envelope.messageId, assignmentId: envelope.assignmentId });

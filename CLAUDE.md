@@ -57,12 +57,15 @@ missing entries into `~/.claude` through `init.sh --pi`, never overwriting exist
 skills or commands. Pi also discovers trusted project `.claude/skills`.
 Keep credentials and sessions out of git. All future Pi config must also deploy via `init.sh`.
 
-## Portable Antigravity
+## Portable Antigravity / Neon
 
-`./init.sh --antigravity` runs `antigravity/setup.sh` to copy bundled skills from
-`claude/skills/` into `~/.gemini/config/skills/` and any T3 Code Antigravity
-provider homes under `~/.t3/userdata/providers/antigravity/*/config/skills/`. See
-`antigravity/README.md`.
+`./init.sh --antigravity` (and full `./init.sh`) runs `antigravity/setup.sh` to
+deploy bundled skills as real copies in `config/skills`, the managed
+`local-config` plugin for extra Claude skills, converted slash commands and
+`antigravity/AGENTS.md`, plus private MCP servers from
+`~/.claude.json` into both standalone `~/.gemini/config` and any existing T3 Code
+Antigravity provider directories (`~/.t3/userdata/providers/antigravity/*/config`).
+See `antigravity/README.md`. Keep credentials out of git.
 
 ## Implementation discipline
 
@@ -113,9 +116,6 @@ retire disproven advice rather than accumulating contradictions. Keep general
 rules here and feature details in the linked record.
 
 Feature index:
-- [Antigravity setup](docs/lessons/antigravity-setup.md): isolated T3 Code
-  `GEMINI_HOME`, `realpath`-based `view_file` containment, and `$HOME`-derived
-  skill copying.
 - [Pi complaints](docs/lessons/pi-complaints.md): human approval, shared storage,
   newest-report selection, immutable outcomes, and manual skill verification.
 - [Grafana log routing](docs/lessons/grafana-log-routing.md): codebase ownership,
@@ -158,6 +158,9 @@ Feature index:
 - [Pi session lifecycle](docs/lessons/pi-session-lifecycle.md): saved-session
   ownership, terminal loss, worker shutdown, startup replay, failure handling,
   and isolated deployment verification.
+- [Antigravity / Neon setup](docs/lessons/antigravity-setup.md): T3 Code
+  `GEMINI_HOME` isolation, real-file skill copies, private MCP import,
+  command-to-skill conversion, and native CLI validation.
 
 ## Debugging
 

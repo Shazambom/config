@@ -140,8 +140,10 @@ export function arenaFixture(work, mode) {
     assert.equal(results.filter(m=>m.toolName==='mcp__t3-code__task_status').length,3,'all three child results consumed by coordinator tools');
     const members=Object.values(s.members).filter(m=>m.parent!==null);
     assert.equal(members.length,4,'coordinator, two candidates, one judge');
-    assert(members.every(m=>alive(m.pid)),'native host retains idle child processes');
-    return {artifacts,rootCompletionObserved,nativeCompletions:[...nativeCompleted.values()],suspensionObserved,savedDesired,restoredDesired:s.desired,retainedPids:members.map(m=>m.pid)};
+    assert(members.every(m=>Number.isSafeInteger(m.pid)&&m.pid>0),'native child PIDs recorded');
+    assert(members.every(m=>m.deliverable===false||m.live===false),'completed native members cannot receive peer messages');
+    const processes=members.map(m=>({pid:m.pid,alive:alive(m.pid)}));
+    return {artifacts,rootCompletionObserved,nativeCompletions:[...nativeCompleted.values()],suspensionObserved,savedDesired,restoredDesired:s.desired,processes,retainedPids:processes.filter(p=>p.alive).map(p=>p.pid)};
   }
   return {decide,done,verify,cancellationReady,closed:role=>closed.add(role),members:()=>Object.values(state()?.members??{}).filter(m=>m.parent!==null),setRoot:id=>{rootId=id;}};
 }

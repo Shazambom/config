@@ -64,3 +64,23 @@ Active Claude raw steering, native question answers and completed-assignment req
 retain their existing results without automatic received promises. macOS and the
 qualified installed runtimes were exercised; Linux, arbitrary live-model behavior,
 GUI rendering and general crash/restart recovery remain separate qualifications.
+
+## Native host attribution is part of the input contract
+
+T3 0.1.11 wraps native steering text in an agent-attribution header. The input
+hook's bare `startsWith("SUBAGENT_MESSAGE_V1:")` check skipped that message, so the
+child saw the raw envelope and no receipt was persisted. The actual-host controls
+fixture caught this while its child request remained held; host send acceptance
+had succeeded and did not prove runtime receipt.
+
+In native mode, strip only the exact header for the authenticated current parent
+thread before parsing. Reset that identity at team initialization and retain all
+assignment, admission, session, stopped-state and deduplication checks. Terminal
+steering stays unchanged. Do not search arbitrary prose for envelope markers.
+
+`pi/tests/steering-receipts/native.mjs` covers wrapped/unwrapped delivery, wrong
+parent, malformed header/JSON, embedded markers and unchanged rejected input.
+`pi/test-steering-receipts.sh` runs those cases and standalone regressions.
+The installed T3 controls test passed with Pi 1.7.0, including receipt-before-
+release, exact instruction restoration, question answering and stale refusal.
+New attribution formats require fresh evidence and explicit support.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { hasExactTask } from './task-message.mjs';
 
 // Script decisions are based on actual provider input. No native MCP API is mocked.
 export function leafFixture(work, reply) {
@@ -14,7 +15,7 @@ export function leafFixture(work, reply) {
     const child=text.includes('BOUND_LEAF_PROFILE');
     if(child) {
       childRequests++;
-      assert(input.messages.some(m=>m.role==='user'&&(m.content==='CHILD_NATIVE_TASK'||Array.isArray(m.content)&&m.content.some(p=>p.text==='CHILD_NATIVE_TASK'))),'exact child task reached real child provider');
+      assert(hasExactTask(input.messages, 'CHILD_NATIVE_TASK', rootId), 'exact child task and native parent attribution reached real child provider');
       const tools=input.tools.map(t=>t.function.name);
       assert(tools.includes('read')&&tools.includes('team_send'),'profile and peer tools available');
       assert(tools.every(t=>['read','team_send','load_workflow','ask_question'].includes(t)),'child profile tool allowlist enforced');
@@ -53,9 +54,10 @@ export function leafFixture(work, reply) {
     const state=JSON.parse(readFileSync(join(dir(),'state.json'),'utf8'));
     const child=state.members[ping.from];
     assert(child,'native child member registered');
-    assert(alive(child.pid),'completed native leaf process retained alive');
+    assert(Number.isSafeInteger(child.pid)&&child.pid>0,'native child PID recorded');
+    const retainedChildAlive=alive(child.pid);
     assert.equal(child.deliverable,false);
-    return {rootId,childThreadId:ping.from,childPid:child.pid,completionObserved,childRequests,auditDirectory:dir(),retainedChildAlive:true};
+    return {rootId,childThreadId:ping.from,childPid:child.pid,completionObserved,childRequests,auditDirectory:dir(),retainedChildAlive};
   }
   return {decide,verify,setRoot:id=>{rootId=id;}};
 }

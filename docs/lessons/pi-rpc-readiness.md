@@ -84,7 +84,58 @@ Sources and checks:
 - `pi/test-rpc-readiness.sh`, `pi/tests/rpc-readiness/`
 - Lifecycle guard, team and memory-stop suites on the selected private candidate
 
-Evidence covers Pi 1.0.4 on macOS with synthetic histories, real bundled CLI and
-scripted providers. Do not infer Linux behavior, universal extension compatibility,
-or actual host integration from these tests. Native changes require a new process;
+## Porting to a new Pi version (1.6.0)
+
+The global CLI updates independently, so the exact-version gate refused 1.6.0 and
+`pi --t3` stopped starting until the patch was ported. What the port showed:
+
+- Port by intent, not by reapplying hunks. Upstream had moved the anchors:
+  `_startRun` replaced `_runAgentPrompt`, rpc-mode no longer calls
+  `rebindSession()` after session commands, `agent_settled` already carries
+  `aborted`, and the bundled `createContext` uses `getModel=`. Diff the old patch
+  against the new unbundled sources, then rebuild the bundle edits.
+- The global package no longer ships esbuild. `build-bundle.mjs` takes a fourth
+  argument naming a package that does; use the repo's pinned Pi.
+- The bundler renames only shadowed locals. Before trusting generated bundle
+  edits, check that every free identifier exists in the pristine chunk.
+- Chunk names change with every release. Update them in `rpc-readiness.sh`,
+  `build-bundle.mjs`, `tests/rpc-readiness/deployment.sh` and `test-delivery.sh`.
+- The deployment test composed readiness with the autocomplete patch. That patch
+  does not support 1.6.0, so the test now asserts it refuses and leaves the
+  sibling chunk untouched. Restore the composition check if it is ported.
+- A deployed readiness patch affects every new Pi process, including subagents
+  of sessions that are already running. Running processes keep their old code.
+
+Evidence covers Pi 1.6.0 on macOS with synthetic histories, real bundled CLI and
+scripted providers; the same suites passed on 1.0.4 before the port. Do not infer
+Linux behavior, universal extension compatibility, or actual host integration
+from these tests. Native changes require a new process;
 do not restart unrelated user sessions during deployment.
+
+## Upgrade preflight and evidence
+
+A successful `pi update` installed a newer global runtime while setup's native
+patch guard refused its version. `pi --version` still succeeded, but an actual
+RPC prompt exited with the lifecycle notification that readiness support was
+missing. CLI installation success and guarded T3 compatibility are separate
+outcomes.
+
+Check the target runtime's patch compatibility before replacing a working global
+installation. Keep a pristine package and qualify a private candidate, then deploy
+through `init.sh --pi-delivery` and inspect the selected runtime again. Do not
+remove version/hash checks to make an upgrade appear successful. The fallback
+package pin does not identify the active global CLI.
+
+Follow [the upgrade runbook](../runbooks/pi-upgrade.md), including its reused
+self-reflection method. Record the earlier preventive check and correct any
+completion claim that only established package installation. Keep evidence for
+static readiness, bundled RPC behavior and actual T3 integration separate.
+
+Pi 1.7.0 qualification retained the readiness semantics and exact hash guards;
+source hunk offsets and bundle chunk identities changed. Parent verification
+covered the bundled RPC suite, deployment refusal/idempotence and checked delivery.
+After `init.sh --pi-delivery`, the selected global runtime passed its static check
+and the full RPC suite. Actual T3 0.1.11 leaf, controls, arena, full STOP and
+same-thread resume passed against the installed runtime and deployed adapter using
+private state and scripted providers. Live inference, GUI behavior and Linux were
+not exercised. UI autocomplete/render-width patches remain separately unsupported.

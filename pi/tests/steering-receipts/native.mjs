@@ -6,7 +6,10 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [source, cli, work, scenario] = process.argv.slice(2);
-assert(['positive','drop','oldrun','fast','notice-error'].includes(scenario));
+assert(['positive','wrapped','malformed','malformed-header','embedded','wrong-parent','drop','oldrun','fast','notice-error'].includes(scenario));
+const receives = ['positive','wrapped','fast','notice-error'].includes(scenario);
+const untouched = ['malformed','malformed-header','embedded','wrong-parent'].includes(scenario);
+let deliveredSteering;
 const processes = [], requests = [], permissionCalls = [], steeringCalls = [], mcpCalls=[];
 let fixtureFailure, passed=false;
 const parentRequests=[],childRequests=[];let pendingRoot,pendingChild;
@@ -48,6 +51,13 @@ const server = createServer(async (req, res) => {
        const assignment=JSON.parse(envelope.assignmentId);assignment[3]='obsolete-run';envelope.assignmentId=JSON.stringify(assignment);
        delivered='SUBAGENT_MESSAGE_V1:'+JSON.stringify(envelope);
       }
+      const attribution = parent => `[T3 Code: the agent in T3 thread "${parent}" sent this message, not the user.]\n\n`;
+      if(scenario==='wrapped') delivered=attribution('root-thread')+delivered;
+      if(scenario==='wrong-parent') delivered=attribution('other-thread')+delivered;
+      if(scenario==='malformed') delivered=attribution('root-thread')+'SUBAGENT_MESSAGE_V1:{broken';
+      if(scenario==='malformed-header') delivered=attribution('root-thread').trimEnd()+'\n'+delivered;
+      if(scenario==='embedded') delivered='Quoted instruction, not an envelope:\n'+attribution('root-thread')+delivered;
+      deliveredSteering=delivered;
       if(scenario!=='drop')await child.command('prompt', { message: delivered, streamingBehavior: 'steer' });
       if(scenario==='fast'){
        writeFileSync(join(work,'child-release'),'release');
@@ -157,7 +167,7 @@ try {
  await until(()=>parentRequests.length>=3,'native send result reaches actual parent provider');
  const sent=parentRequests[2].messages.filter(m=>m.role==='tool'&&m.tool_call_id==='steer').map(text).join('');
  const id=sent.match(/^Sent message ([a-f0-9]{12}) to tester\.$/)?.[1],notice=id?'tester received message '+id+'.':undefined;
- if(id&&['positive','notice-error'].includes(scenario)){
+ if(id&&['positive','wrapped','notice-error'].includes(scenario)){
   await until(()=>parentRequests.some(r=>r.messages.some(m=>m.role==='user'&&text(m)===notice)),'Pi-input receipt reaches actual parent provider');
   assert.equal(childRequests.length,1);assert(!readFileSync(join(work,'tool-events.jsonl'),'utf8').includes('"type":"exit"'));
   writeFileSync(join(work,'held-proof.json'),JSON.stringify({childRequests:1,toolExits:0,notice}));
@@ -170,13 +180,15 @@ try {
  assert(id,'immediate Sent-with-ID, not host acceptance alone');
  const saved=readFileSync(join(work,'root/session.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
  const notices=saved.filter(e=>e.type==='custom_message'&&e.customType==='subagent-message-received'&&e.content===notice);
- assert.equal(notices.length,['positive','fast','notice-error'].includes(scenario)?1:0);
+ assert.equal(notices.length,receives?1:0);
+ const childSaved=readFileSync(join(work,'leaf/session.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+ assert.equal(childSaved.filter(e=>e.type==='custom'&&e.customType==='subagent-message-received').length,receives?1:0,'receipt is persisted only for an admitted exact envelope');
  if(scenario==='notice-error'){
   const attempts=readFileSync(join(work,'notice-attempts.jsonl'),'utf8').trim().split('\n').map(JSON.parse);assert.equal(attempts.length,2);
   assert(readFileSync(join(work,'root/stderr.txt'),'utf8').includes('INJECTED_NATIVE_NOTICE_ERROR'),'notice failure reported without stopping timer or task');
  }
  assert.equal(childRequests.length,2,'receipt adds no recipient provider turn');
- if(scenario!=='drop')assert(childRequests[1].messages.some(m=>m.role==='user'&&text(m)===message),'full original multiline instruction preserved');
+ if(scenario!=='drop')assert(childRequests[1].messages.some(m=>m.role==='user'&&text(m)===(untouched?deliveredSteering:message)),'accepted envelopes restore exact original instruction; rejected wrappers remain untouched');
  for(const name of ['held_first','held_second'])assert(childRequests[1].messages.some(m=>m.role==='tool'&&text(m)===name+'_RESULT'));
  assert(!mcpCalls.some(c=>c.caller==='root-thread'&&(c.name==='task_status'||c.name==='t3_thread_read'&&c.args.threadId==='leaf-thread')),'receipt never consumes child output through parent credentials');
  writeFileSync(join(work,'native-result.json'),JSON.stringify({scenario,controlledHost:true,realT3Backend:false,sent,notices:notices.length,parentRequests:parentRequests.length,childRequests:childRequests.length},null,2));

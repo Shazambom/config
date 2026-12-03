@@ -1,16 +1,17 @@
 diff --git a/dist/modes/rpc/rpc-mode.js b/dist/modes/rpc/rpc-mode.js
 --- a/dist/modes/rpc/rpc-mode.js
 +++ b/dist/modes/rpc/rpc-mode.js
-@@ -43,6 +43,62 @@
-     let shutdownRequested = false;
-     let shuttingDown = false;
-     const signalCleanupHandlers = [];
+@@ -48,6 +48,63 @@
+     let activeCommands = 0;
+     // SIGTERM/SIGHUP received so far. Only a repeated signal forces exit during shutdown.
+     let signalCount = 0;
 +    const READINESS_TIMEOUT_MS = 10000;
 +    const executionCommands = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
 +    const replacementCommands = new Set(["new_session", "switch_session", "fork", "clone"]);
 +    const pendingReadiness = new Map();
 +    let sessionEpoch = 0;
 +    let pendingTransition;
++    let initialBound = false;
 +    async function replaceSession(operation) {
 +        const transition = operation();
 +        pendingTransition = transition;
@@ -64,7 +65,7 @@ diff --git a/dist/modes/rpc/rpc-mode.js b/dist/modes/rpc/rpc-mode.js
      /** Helper for dialog methods with signal/timeout support */
      function createDialogPromise(opts, defaultValue, request, parseResponse) {
          if (opts?.signal?.aborted)
-@@ -232,9 +288,10 @@
+@@ -251,9 +308,10 @@
              mode: "rpc",
              commandContextActions: {
                  waitForIdle: () => session.waitForIdle(),
@@ -77,7 +78,7 @@ diff --git a/dist/modes/rpc/rpc-mode.js b/dist/modes/rpc/rpc-mode.js
                      return { cancelled: result.cancelled };
                  },
                  navigateTree: async (targetId, options) => {
-@@ -247,14 +304,17 @@
+@@ -266,14 +324,17 @@
                      return { cancelled: result.cancelled };
                  },
                  switchSession: async (sessionPath, options) => {
@@ -94,11 +95,11 @@ diff --git a/dist/modes/rpc/rpc-mode.js b/dist/modes/rpc/rpc-mode.js
              shutdownHandler: () => {
                  shutdownRequested = true;
 +                cancelReadiness("RPC request cancelled: shutdown");
-             },
-             onError: (err) => {
-                 output({ type: "extension_error", extensionPath: err.extensionPath, event: err.event, error: err.error });
-@@ -286,7 +346,12 @@
-             signalCleanupHandlers.push(() => process.off(signal, handler));
+                 // An idle session has no command response or agent_settled left to check the flag.
+                 // Check on the next tick so the requesting handler finishes first.
+                 setImmediate(checkShutdownRequested);
+@@ -303,7 +364,13 @@
+             });
          }
      };
 -    await rebindSession();
@@ -106,83 +107,90 @@ diff --git a/dist/modes/rpc/rpc-mode.js b/dist/modes/rpc/rpc-mode.js
 +    // ownership dialogs. All ordinary commands await this binding in ready().
 +    const initialBinding = rebindSession();
 +    initialBinding.then(() => {
-+        if (pendingReadiness.size === 0) void checkShutdownRequested();
-+    }, () => {});
++        initialBound = true;
++        checkShutdownRequested();
++    }, () => { });
      registerSignalHandlers();
      // Handle a single command
      const handleCommand = async (command) => {
-@@ -333,7 +398,7 @@
+@@ -356,7 +423,7 @@
              }
              case "new_session": {
                  const options = command.parentSession ? { parentSession: command.parentSession } : undefined;
 -                const result = await runtimeHost.newSession(options);
 +                const result = await replaceSession(() => runtimeHost.newSession(options));
-                 if (!result.cancelled) {
-                     await rebindSession();
-                 }
-@@ -472,14 +537,14 @@
+                 return success(id, "new_session", result);
+             }
+             // =================================================================
+@@ -492,11 +559,11 @@
                  return success(id, "export_html", { path });
              }
              case "switch_session": {
 -                const result = await runtimeHost.switchSession(command.sessionPath);
 +                const result = await replaceSession(() => runtimeHost.switchSession(command.sessionPath));
-                 if (!result.cancelled) {
-                     await rebindSession();
-                 }
                  return success(id, "switch_session", result);
              }
              case "fork": {
 -                const result = await runtimeHost.fork(command.entryId);
 +                const result = await replaceSession(() => runtimeHost.fork(command.entryId));
-                 if (!result.cancelled) {
-                     await rebindSession();
-                 }
-@@ -490,7 +555,7 @@
+                 return success(id, "fork", { text: result.selectedText, cancelled: result.cancelled });
+             }
+             case "clone": {
+@@ -504,7 +571,7 @@
                  if (!leafId) {
                      return error(id, "clone", "Cannot clone session: no current entry selected");
                  }
 -                const result = await runtimeHost.fork(leafId, { position: "at" });
 +                const result = await replaceSession(() => runtimeHost.fork(leafId, { position: "at" }));
-                 if (!result.cancelled) {
-                     await rebindSession();
-                 }
-@@ -581,6 +646,7 @@
-             process.exit(exitCode);
-         }
+                 return success(id, "clone", { cancelled: result.cancelled });
+             }
+             case "get_fork_messages": {
+@@ -588,6 +655,7 @@
+         if (shuttingDown)
+             return;
          shuttingDown = true;
 +        cancelReadiness("RPC request cancelled: shutdown");
-         for (const cleanup of signalCleanupHandlers) {
-             cleanup();
-         }
-@@ -624,7 +690,16 @@
-         }
-         const command = parsed;
+         unsubscribe?.();
+         unsubscribeBackpressure?.();
+         await runtimeHost.dispose();
+@@ -607,7 +675,7 @@
+      * Each of those ending calls this again.
+      */
+     function checkShutdownRequested() {
+-        if (!shutdownRequested || shuttingDown || !inputReady || activeCommands > 0 || !session.isIdle)
++        if (!shutdownRequested || shuttingDown || !inputReady || !initialBound || activeCommands > 0 || !session.isIdle)
+             return;
+         void shutdown();
+     }
+@@ -639,7 +707,16 @@
          try {
-+            if (command.type === "abort") cancelReadiness("RPC request aborted", true);
-+            if (replacementCommands.has(command.type)) changingSession();
-+            if (!["abort", "abort_bash", "abort_retry"].includes(command.type)) {
-+                await ready(command.type, "before_dispatch", sessionKey(), sessionEpoch);
-+            }
-+            if (shuttingDown) throw new Error("RPC request cancelled: shutdown");
-             const response = await handleCommand(command);
-+            if (replacementCommands.has(command.type) && response?.success && !response.data?.cancelled) {
-+                await ready(command.type, "after_session_change", sessionKey(), sessionEpoch);
-+            }
-             if (response) {
-                 output(response);
-                 await waitForRawStdoutBackpressure();
-@@ -634,6 +709,7 @@
+             let response;
+             try {
++                if (command.type === "abort") cancelReadiness("RPC request aborted", true);
++                if (replacementCommands.has(command.type)) changingSession();
++                if (!["abort", "abort_bash", "abort_retry"].includes(command.type)) {
++                    await ready(command.type, "before_dispatch", sessionKey(), sessionEpoch);
++                }
++                if (shuttingDown) throw new Error("RPC request cancelled: shutdown");
+                 response = await handleCommand(command);
++                if (replacementCommands.has(command.type) && response?.success && !response.data?.cancelled) {
++                    await ready(command.type, "after_session_change", sessionKey(), sessionEpoch);
++                }
+             }
+             finally {
+                 activeCommands--;
+@@ -653,6 +730,7 @@
          catch (commandError) {
              output(error(command.id, command.type, commandError instanceof Error ? commandError.message : String(commandError)));
              await waitForRawStdoutBackpressure();
-+            await checkShutdownRequested();
++            checkShutdownRequested();
          }
      };
      const onInputEnd = () => {
 diff --git a/dist/core/extensions/runner.js b/dist/core/extensions/runner.js
 --- a/dist/core/extensions/runner.js
 +++ b/dist/core/extensions/runner.js
-@@ -615,6 +615,7 @@
+@@ -629,6 +629,7 @@
          const getModel = this.getModel;
          const getScopedModels = this.getScopedModels;
          return {
@@ -190,7 +198,7 @@ diff --git a/dist/core/extensions/runner.js b/dist/core/extensions/runner.js
              get ui() {
                  runner.assertActive();
                  return runner.uiContext;
-@@ -721,11 +722,12 @@
+@@ -735,11 +736,12 @@
              },
          });
      }
@@ -208,7 +216,7 @@ diff --git a/dist/core/extensions/runner.js b/dist/core/extensions/runner.js
          context.getSystemPromptOptions = () => {
              this.assertActive();
              return this.getSystemPromptOptionsFn();
-@@ -810,6 +812,21 @@
+@@ -824,6 +826,21 @@
              event.type === "session_before_compact" ||
              event.type === "session_before_tree");
      }
@@ -233,7 +241,7 @@ diff --git a/dist/core/extensions/runner.js b/dist/core/extensions/runner.js
 diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
 --- a/dist/core/extensions/types.d.ts
 +++ b/dist/core/extensions/types.d.ts
-@@ -211,6 +211,8 @@
+@@ -236,6 +236,8 @@
   */
  export type ExtensionMode = "tui" | "rpc" | "json" | "print";
  export interface ExtensionContext {
@@ -242,7 +250,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
      /** UI methods for user interaction */
      ui: ExtensionUIContext;
      /** Current run mode. Use "tui" to guard terminal-only UI such as custom components. */
-@@ -283,7 +285,14 @@
+@@ -308,7 +310,14 @@
   * Extended context for command handlers.
   * Includes session control methods only safe in user-initiated commands.
   */
@@ -258,7 +266,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
      /** Get the current base system-prompt construction options. */
      getSystemPromptOptions(): BuildSystemPromptOptions;
      /** Wait for the agent to finish streaming */
-@@ -552,6 +561,14 @@
+@@ -597,6 +606,14 @@
      servers: RegisteredMcpServer[];
  }
  /** Fired when a session is started, loaded, or reloaded */
@@ -273,7 +281,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
  export interface SessionStartEvent {
      type: "session_start";
      /** Why this session start happened. */
-@@ -765,10 +782,16 @@
+@@ -824,6 +841,10 @@
  /** Fired before final settlement. May append entries and ensure one next provider request. */
  export interface AgentBeforeSettleEvent extends BoundaryState {
      type: "agent_before_settle";
@@ -284,13 +292,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
  }
  /** Fired after an agent run has fully settled and no automatic retry, compaction, or queued continuation will run. */
  export interface AgentSettledEvent {
-     type: "agent_settled";
-+    /** Snapshot of the settled run, including abort during an awaited boundary. */
-+    readonly aborted: boolean;
- }
- export type UIPromptKind = "select" | "confirm" | "input" | "editor" | "custom";
- /** Fired when Pi starts waiting on a blocking user-facing extension UI prompt. */
-@@ -1043,7 +1066,7 @@
+@@ -1106,7 +1127,7 @@
      input: TInput;
  };
  /** Union of all event types */
@@ -299,7 +301,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
  export interface ContextEventResult {
      messages?: AgentMessage[];
  }
-@@ -1151,6 +1174,11 @@
+@@ -1236,6 +1257,11 @@
  export interface ExtensionAPI {
      on(event: "project_trust", handler: ProjectTrustHandler): () => void;
      on(event: "resources_discover", handler: ExtensionHandler<ResourcesDiscoverEvent, ResourcesDiscoverResult>): () => void;
@@ -318,12 +320,12 @@ diff --git a/dist/core/extensions/runner.d.ts b/dist/core/extensions/runner.d.ts
  import type { SessionManager } from "../session-manager.ts";
  import { type BuildSystemPromptOptions, type NormalizedBuildSystemPromptOptions } from "../system-prompt.ts";
  import type { VirtualModelDefinition } from "../virtual-models.ts";
--import type { AgentBeforeSettleEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BoundaryContextPreview, CacheWarmingDecisionEvent, ContextEvent, ContextWithSystemEvent, EntryRenderer, Extension, ExtensionActions, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFlag, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, InputEvent, InputEventResult, InputSource, LoadExtensionsResult, MarkdownTransformer, MessageEndEvent, MessageRenderer, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventResult, ProviderConfig, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, SessionBeforeCompactResult, SessionBeforeForkResult, SessionBeforeSwitchResult, SessionBeforeTreeResult, SessionBoundaryDraft, SessionShutdownEvent, ToolCallEvent, ToolCallEventResult, ToolRenderers, ToolResultEvent, ToolResultEventResult, TurnEndEvent, UserBashEvent, UserBashEventResult } from "./types.ts";
-+import type { RpcReadyEvent, AgentBeforeSettleEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BoundaryContextPreview, CacheWarmingDecisionEvent, ContextEvent, ContextWithSystemEvent, EntryRenderer, Extension, ExtensionActions, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFlag, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, InputEvent, InputEventResult, InputSource, LoadExtensionsResult, MarkdownTransformer, MessageEndEvent, MessageRenderer, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventResult, ProviderConfig, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, SessionBeforeCompactResult, SessionBeforeForkResult, SessionBeforeSwitchResult, SessionBeforeTreeResult, SessionBoundaryDraft, SessionShutdownEvent, ToolCallEvent, ToolCallEventResult, ToolRenderers, ToolResultEvent, ToolResultEventResult, TurnEndEvent, UserBashEvent, UserBashEventResult } from "./types.ts";
+-import type { AgentBeforeSettleEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BoundaryContextPreview, CacheWarmingDecisionEvent, ContextEvent, ContextWithSystemEvent, EntryRenderer, Extension, ExtensionActions, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFlag, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, InputEvent, InputEventResult, InputSource, LoadExtensionsResult, MarkdownTransformer, MessageEndEvent, MessageRenderer, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventResult, ProviderConfig, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, SessionBeforeCompactResult, SessionBeforeForkResult, SessionBeforeSwitchResult, SessionBeforeTreeResult, SessionBoundaryDraft, SessionShutdownEvent, ToolCallEvent, ToolCallEventResult, ToolRenderers, ToolResultEvent, ToolResultEventResult, TurnEndEvent, UserBashEvent, UserBashEventResult } from "./types.ts";
++import type { RpcReadyEvent, AgentBeforeSettleEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BoundaryContextPreview, CacheWarmingDecisionEvent, ContextEvent, ContextWithSystemEvent, EntryRenderer, Extension, ExtensionActions, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFlag, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, InputEvent, InputEventResult, InputSource, LoadExtensionsResult, MarkdownTransformer, MessageEndEvent, MessageRenderer, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventResult, ProviderConfig, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, SessionBeforeCompactResult, SessionBeforeForkResult, SessionBeforeSwitchResult, SessionBeforeTreeResult, SessionBoundaryDraft, SessionShutdownEvent, ToolCallEvent, ToolCallEventResult, ToolRenderers, ToolResultEvent, ToolResultEventResult, TurnEndEvent, UserBashEvent, UserBashEventResult } from "./types.ts";
+ /** The message that starts a run: the before_agent_start event without its prompt fields. */
+ export type BeforeAgentStartTrigger = Pick<BeforeAgentStartUserEvent, "messageType" | "prompt" | "images"> | Pick<BeforeAgentStartCustomEvent, "messageType" | "message">;
  /** Combined result from all before_agent_start handlers. */
- interface BeforeAgentStartCombinedResult {
-     messages: NonNullable<BeforeAgentStartEventResult["message"]>[];
-@@ -21,7 +21,7 @@
+@@ -23,7 +23,7 @@
   * Events handled by the generic emit() method.
   * Events with dedicated emitXxx() methods are excluded for stronger type safety.
   */
@@ -332,7 +334,7 @@ diff --git a/dist/core/extensions/runner.d.ts b/dist/core/extensions/runner.d.ts
  type RunnerEmitResult<TEvent extends RunnerEmitEvent> = TEvent extends {
      type: "session_before_switch";
  } ? SessionBeforeSwitchResult | undefined : TEvent extends {
-@@ -173,7 +173,7 @@
+@@ -176,7 +176,7 @@
       * `tools` and `executeTool()`. `signal` is the default signal of nested calls.
       */
      createToolContext(toolCallId: string, signal: AbortSignal | undefined): ExtensionToolContext;
@@ -341,7 +343,7 @@ diff --git a/dist/core/extensions/runner.d.ts b/dist/core/extensions/runner.d.ts
      emitBoundary(baseEvent: BoundaryBaseEvent, buildContext: (entries: SessionBoundaryDraft[]) => BoundaryContextPreview | Promise<BoundaryContextPreview>): Promise<BoundaryDispatchResult>;
      private isSessionBeforeEvent;
      emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>>;
-@@ -207,6 +207,7 @@
+@@ -210,6 +210,7 @@
          }>;
      }>;
      /** Emit input event. Transforms chain, "handled" short-circuits. */
@@ -356,8 +358,8 @@ diff --git a/dist/core/extensions/index.d.ts b/dist/core/extensions/index.d.ts
  export { createExtensionRuntime, discoverAndLoadExtensions, loadExtensionFromFactory, loadExtensions, } from "./loader.ts";
  export type { ExtensionErrorListener, ForkHandler, NavigateTreeHandler, NewSessionHandler, ShutdownHandler, SwitchSessionHandler, } from "./runner.ts";
  export { ExtensionRunner } from "./runner.ts";
--export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
-+export type { RpcReadyEvent, AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
+-export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
++export type { RpcReadyEvent, AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
  export { defineTool, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, } from "./types.ts";
  export { wrapRegisteredTool, wrapRegisteredTools } from "./wrapper.ts";
  //# sourceMappingURL=index.d.ts.map
@@ -369,23 +371,23 @@ diff --git a/dist/index.d.ts b/dist/index.d.ts
  export type { CacheWarmingDecision, CacheWarmingStatus } from "./core/cache-warmer.ts";
  export { type BranchPreparation, type BranchSummaryResult, type CollectEntriesResult, type CompactionResult, type CutPointResult, calculateContextTokens, collectEntriesForBranchSummary, compact, DEFAULT_COMPACTION_SETTINGS, estimateTokens, type FileOperations, findCutPoint, findTurnStartIndex, type GenerateBranchSummaryOptions, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.ts";
  export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
--export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
-+export type { RpcReadyEvent, AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
+-export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
++export type { RpcReadyEvent, AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
  export { createExtensionRuntime, defineTool, discoverAndLoadExtensions, ExtensionRunner, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, wrapRegisteredTool, wrapRegisteredTools, } from "./core/extensions/index.ts";
  export type { ReadonlyFooterDataProvider } from "./core/footer-data-provider.ts";
  export type { RegisteredMcpServer } from "./core/mcp-servers.ts";
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
-@@ -124,6 +124,7 @@
+@@ -150,6 +150,7 @@
+     _boundaryDispatchedMessages = new WeakSet();
      _lastAssistantMessage;
-     _lastAssistantToolResults = [];
      _lastActivityOutcome = "completed";
 +    _beforeSettleAbortController = undefined;
      _isBeforeSettle = false;
      _abortDuringBeforeSettle = false;
      _isEmittingAgentSettled = false;
-@@ -164,6 +165,7 @@
+@@ -195,6 +196,7 @@
      _toolRegistry = new Map();
      /** Created on the first `ctx.executeTool()` call. */
      _nestedToolCalls;
@@ -393,7 +395,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
      /** Declared tools whose declarations requests leave out, from `prepareLoadout` hooks. */
      _hiddenDeclarations = new Set();
      _toolDefinitions = new Map();
-@@ -384,12 +386,25 @@
+@@ -444,12 +446,25 @@
       * through the agent's tool pipeline with the session's hooks, against the callable tools.
       */
      async _executeNestedToolCall(parentToolCallId, name, args, options) {
@@ -421,7 +423,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
                      return Promise.resolve({
                          toolCall,
                          result: { content: [{ type: "text", text: "No assistant message issued this call" }], details: {} },
-@@ -411,8 +426,16 @@
+@@ -471,7 +486,15 @@
                  this._emit(event);
              },
          });
@@ -430,16 +432,15 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 +        commandScope?.pending.add(execution);
 +        try { return await execution; }
 +        finally { commandScope?.pending.delete(execution); }
-     }
++    }
 +    async _abortCommandTools() {
 +        const scopes = [...this._commandToolScopes.values()];
 +        for (const scope of scopes) scope.controller.abort();
 +        await Promise.allSettled(scopes.flatMap(scope => [...scope.pending]));
-+    }
+     }
      /** Whether `projection`, the current session projection, exceeds the compaction threshold of `model`. */
      _exceedsCompactionThreshold(model, projection) {
-         if (model.contextWindow <= 0)
-@@ -680,12 +703,15 @@
+@@ -740,11 +763,13 @@
          resolve();
      }
      async _emitAgentSettled() {
@@ -450,14 +451,11 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          this._isAgentRunActive = false;
          this._isEmittingAgentSettled = true;
          try {
--            await this._extensionRunner.emit({ type: "agent_settled" });
--            this._emit({ type: "agent_settled" });
-+            await this._extensionRunner.emit({ type: "agent_settled", aborted });
-+            this._emit({ type: "agent_settled", aborted });
+-            const aborted = this._agentRunAbortRequested;
+             await this._extensionRunner.emit({ type: "agent_settled", aborted });
+             this._emit({ type: "agent_settled", aborted });
          }
-         finally {
-             this._isEmittingAgentSettled = false;
-@@ -717,7 +743,7 @@
+@@ -782,7 +807,7 @@
                  }
              }
              else if (event.type === "agent_end") {
@@ -466,7 +464,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
              }
          }
          // When a user message starts, check if it's from either queue and remove it BEFORE emitting
-@@ -987,6 +1013,10 @@
+@@ -1073,6 +1098,10 @@
       */
      dispose() {
          try {
@@ -477,15 +475,15 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
              this.abortRetry();
              this.abortCompaction();
              this.abortBranchSummary();
-@@ -1375,6 +1405,7 @@
-     // =========================================================================
-     async _runAgentPrompt(messages) {
-         this._agentRunAbortRequested = false;
+@@ -1512,6 +1541,7 @@
+         this._flushPendingBashMessages();
+         this._flushPendingCustomMessages();
+         onStarted?.();
 +        this._lastActivityOutcome = "completed";
          // Compaction before the prompt may have scheduled a retry; the new prompt replaces it.
          this._failedResponse = undefined;
          this._recordSelection();
-@@ -1449,9 +1480,12 @@
+@@ -1640,9 +1670,12 @@
          if (!this._extensionRunner.hasHandlers("agent_before_settle"))
              return this.agent.hasQueuedMessages();
          this._isBeforeSettle = true;
@@ -500,7 +498,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
              this._commitBoundaryDrafts(result.entries);
              this._flushPendingCustomMessages();
              const finalContext = this._buildBoundaryContext([], "agent_before_settle");
-@@ -1466,6 +1500,7 @@
+@@ -1657,6 +1690,7 @@
              return shouldContinue;
          }
          finally {
@@ -508,7 +506,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
              this._isBeforeSettle = false;
          }
      }
-@@ -1638,7 +1673,10 @@
+@@ -1797,7 +1831,10 @@
          if (!command)
              return false;
          // Get command context from extension runner (includes session control methods)
@@ -520,7 +518,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          try {
              await command.handler(args, ctx);
              return true;
-@@ -1652,6 +1690,12 @@
+@@ -1811,6 +1848,12 @@
              });
              return true;
          }
@@ -533,7 +531,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
      }
      /**
       * Expand skill commands (/skill:name args) to their full content.
-@@ -1909,9 +1953,12 @@
+@@ -2086,9 +2129,12 @@
          this.abortRetry();
          this.abortCompaction();
          this.abortBranchSummary();
@@ -547,10 +545,10 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          await this.waitForIdle();
      }
      async waitForIdle() {
-@@ -2930,6 +2977,7 @@
-         });
-     }
-     async reload(options) {
+@@ -3108,6 +3154,7 @@
+         if (this.isCompacting) {
+             throw new Error("Wait for compaction to finish before reloading.");
+         }
 +        await this._abortCommandTools();
          const oldRunner = this._extensionRunner;
          const previousFlagValues = oldRunner.getFlagValues();
@@ -558,24 +556,15 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -52,6 +52,8 @@
-     willRetry: boolean;
- } | {
-     type: "agent_settled";
-+    /** True only when the settled native run was aborted. */
-+    aborted: boolean;
- } | {
-     type: "queue_update";
-     steering: readonly string[];
-@@ -249,6 +251,7 @@
+@@ -260,6 +260,7 @@
+     private readonly _boundaryDispatchedMessages;
      private _lastAssistantMessage;
-     private _lastAssistantToolResults;
      private _lastActivityOutcome;
 +    private _beforeSettleAbortController;
      private _isBeforeSettle;
      private _abortDuringBeforeSettle;
      private _isEmittingAgentSettled;
-@@ -288,6 +291,8 @@
+@@ -303,6 +304,8 @@
      private _toolRegistry;
      /** Created on the first `ctx.executeTool()` call. */
      private _nestedToolCalls;
@@ -587,7 +576,7 @@ diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 diff --git a/dist/core/nested-tool-calls.js b/dist/core/nested-tool-calls.js
 --- a/dist/core/nested-tool-calls.js
 +++ b/dist/core/nested-tool-calls.js
-@@ -171,8 +171,10 @@
+@@ -172,8 +172,10 @@
              return undefined;
          return { calls: scope.recorder.snapshot(), usage: scope.recorder.totalUsage };
      }
@@ -604,7 +593,7 @@ diff --git a/dist/core/nested-tool-calls.js b/dist/core/nested-tool-calls.js
 diff --git a/dist/core/nested-tool-calls.d.ts b/dist/core/nested-tool-calls.d.ts
 --- a/dist/core/nested-tool-calls.d.ts
 +++ b/dist/core/nested-tool-calls.d.ts
-@@ -97,6 +97,6 @@
+@@ -98,6 +98,6 @@
      execute(callerId: string, name: string, args: unknown, options?: NestedToolCallOptions): Promise<AgentToolCallOutcome>;
      /** Remove and return the record of the nested calls a model-issued call made. */
      takeRecord(toolCallId: string): NestedCallSummary | undefined;
@@ -616,7 +605,7 @@ diff --git a/dist/core/nested-tool-calls.d.ts b/dist/core/nested-tool-calls.d.ts
 diff --git a/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts b/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts
 --- a/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts
 +++ b/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.d.ts
-@@ -28,8 +28,8 @@
+@@ -33,8 +33,8 @@
  export interface RunToolCallOptions extends ToolCallHooks {
      /** Tools the call resolves against. */
      tools: readonly AgentTool<any>[];
