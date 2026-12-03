@@ -12,10 +12,9 @@ export PI_BROWSER_PROFILE="$test_dir/browser-profile"
 export PATH="$repo/pi/node_modules/.bin:$PATH"
 export PI_SUBAGENT_SHELL_READY_DELAY_MS=1000
 printf '%s\n' PORTABLE_PI_CHILD_EVIDENCE > evidence.txt
-jq -e '
-  .["observational-memory"].models |
-  all(.[]; .provider == "openai-codex" and .id == "gpt-5.6-sol" and .thinking == "medium")
-' "$PI_CODING_AGENT_DIR/settings.json" >/dev/null || fail 'Memory workers must use Sol'
+jq -e --slurpfile source "$repo/pi/agent/settings.json" '
+  .["observational-memory"].models == $source[0].["observational-memory"].models
+' "$PI_CODING_AGENT_DIR/settings.json" >/dev/null || fail 'Memory worker models differ from repository configuration'
 mkfifo "$test_dir/model-status"
 exec 3<> "$test_dir/model-status"
 node "$repo/pi/tests/model-fixture.mjs" > "$test_dir/model-status" 2> "$test_dir/model.log" &
@@ -39,6 +38,31 @@ tmux_socket="$test_dir/tmux.sock"
 export TMUX_PANE="$(tmux -S "$tmux_socket" -f /dev/null new-session -d -s fixture -x 220 -y 60 -P -F '#{pane_id}' '/bin/bash --noprofile --norc')"
 tmux -S "$tmux_socket" set-option -g default-shell /bin/bash
 tmux -S "$tmux_socket" set-option -g default-command '/bin/bash --noprofile --norc'
+# Attach a private PTY client so session-lifecycle observes a live terminal.
+env -u TMUX -u TMUX_PANE TERM=xterm-256color python3 -c '
+import fcntl, os, pty, select, struct, subprocess, sys, termios
+m, s = pty.openpty()
+fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 220, 0, 0))
+def terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+p = subprocess.Popen(["tmux", "-S", sys.argv[1], "attach-session", "-t", "fixture"], stdin=s, stdout=s, stderr=s, preexec_fn=terminal)
+os.close(s)
+try:
+    while p.poll() is None:
+        if select.select([m], [], [], 0.2)[0]:
+            try:
+                if not os.read(m, 65536): break
+            except OSError:
+                break
+finally:
+    os.close(m)
+' "$tmux_socket" >/dev/null 2>&1 &
+for ((i = 0; i < 50; i++)); do
+  [[ "$(tmux -S "$tmux_socket" display-message -p -t fixture '#{session_attached}' 2>/dev/null || echo 0)" -ge 1 ]] && break
+  sleep 0.1
+done
+[[ "$(tmux -S "$tmux_socket" display-message -p -t fixture '#{session_attached}' 2>/dev/null || echo 0)" -ge 1 ]] || fail 'Private tmux client failed to attach'
 export TMUX="$(tmux -S "$tmux_socket" display-message -p '#{socket_path},#{pid},0')"
 node "$repo/pi/tests/extension-fixture.mjs" > "$test_dir/extensions.log" 2>&1 &
 fixture_pid=$!

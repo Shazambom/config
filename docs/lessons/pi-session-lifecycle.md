@@ -242,3 +242,17 @@ bash pi/test-lifecycle-memory-stop.sh
 Use private histories, credentials, providers, terminals, and process inventories.
 Verify cleanup. Keep raw evidence outside commits, and record the exact tested
 artifact and remaining limits rather than claiming a later change had a full rerun.
+
+## Session directories can be absent at admission
+
+Pi 1.8 assigns a saved-session filename before creating its parent directory.
+Native T3 startup reached lease admission before the first session write, and
+`realpathSync(dirname(file))` failed with `ENOENT`. The process never reached the
+provider. The nearby unknown-flag warning came from a separate extension-disabled
+status probe and did not explain that failure.
+
+`acquireLease` creates the target parent with private permissions before resolving
+its canonical identity. `inspectOwner` stays read-only. Test a genuinely absent
+parent, alias contention, invalid parents and failure without a fabricated session
+file. See `pi/tests/lifecycle-guard/sqlite.test.mjs`; rerun the actual T3 leaf path
+with a fresh agent directory after changes to session storage APIs.

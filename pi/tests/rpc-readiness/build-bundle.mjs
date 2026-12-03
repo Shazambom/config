@@ -1,5 +1,5 @@
 // Maintenance tool: rebuild the exact bundle edit from a privately patched
-// unbundled Pi 1.7.0. esbuild is Pi's own build compiler, not a setup dependency;
+// unbundled Pi 1.8.0. esbuild is a maintenance compiler, not a setup dependency;
 // pass the package that ships it when the patched runtime does not.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -7,11 +7,11 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 const [original, candidate, output, compiler = original] = process.argv.slice(2);
 const { transformSync } = createRequire(join(compiler,'package.json'))('esbuild');
-const chunk='dist/bundle/chunks/chunk-Q6QBNASS.js';
+const chunk='dist/bundle/chunks/chunk-F5RK6SS3.js';
 const code=readFileSync(join(original,chunk),'utf8');
 const start=code.indexOf('async function runRpcMode(runtimeHost){');
 const end=code.indexOf('import{createInterface as createInterface4}',start);
-assert(start>=0&&end>start,'known Pi 1.7.0 RPC boundaries');
+assert(start>=0&&end>start,'known Pi 1.8.0 RPC boundaries');
 let rpc=readFileSync(join(candidate,'dist/modes/rpc/rpc-mode.js'),'utf8');
 rpc=rpc.slice(rpc.indexOf('export async function runRpcMode(')).replace('export async function','async function').replaceAll('crypto.randomUUID()', 'crypto3.randomUUID()');
 const newRpc=transformSync(rpc,{loader:'js',minifyWhitespace:true,minifySyntax:true,minifyIdentifiers:false,target:'node22'}).code.trim();

@@ -23,7 +23,7 @@ async function fixture(name, initial) {
     sendMessage: () => { deliveries++; }, appendEntry: () => { entries++; },
   };
   emitter.on('session-lifecycle:admission', request => { if (response !== undefined) request.respond(response); });
-  const context = { sessionManager: { getSessionId: () => name, getEntries: () => [] }, isIdle: () => true, hasPendingMessages: () => false, shutdown() {}, ui: { notify() {} } };
+  const context = { sessionManager: { getSessionId: () => name, getSessionFile: () => join(directory, `${name}.jsonl`), getEntries: () => [] }, isIdle: () => true, hasPendingMessages: () => false, shutdown() {}, ui: { notify() {} } };
   extension(api);
   await handlers.get('session_start')({}, context);
   return { dir, handlers, commands, tools, emitter, context, get deliveries() { return deliveries; }, get entries() { return entries; }, get active() { return active; }, set response(value) { response = value; },

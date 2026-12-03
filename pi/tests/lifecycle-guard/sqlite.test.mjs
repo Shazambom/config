@@ -87,6 +87,46 @@ test('verified dead root reopens automatically without replacing the lock inode'
   assert.equal((await stat(info.database)).ino, inode);
 }));
 
+test('first-ever session directory is provisioned privately before ownership without creating history', async () => lab(async ({ root, spawn }) => {
+  const { inspectOwner } = await import('../../agent/lifecycle/lease.mjs');
+  const parent = join(root, 'new-agent', 'sessions', 'workspace');
+  const file = join(parent, 'first.jsonl');
+  assert.throws(() => inspectOwner(file), { code: 'ENOENT' }, 'read-only lookup must not provision paths');
+  await assert.rejects(stat(parent), { code: 'ENOENT' });
+  const first = spawn();
+  const result = await request(first, { type: 'open', file });
+  assert.equal(result.type, 'acquired');
+  assert.equal((await stat(parent)).mode & 0o777, 0o700);
+  await assert.rejects(stat(file), { code: 'ENOENT' }, 'only Pi may write session history');
+  await request(first, { type: 'publish', incarnation: 'fresh' });
+  const alias = join(root, 'alias');
+  await symlink(join(root, 'new-agent'), alias);
+  const next = await request(spawn(), { type: 'open', file: join(alias, 'sessions', 'workspace', 'first.jsonl') });
+  assert.equal(next.type, 'conflict');
+  assert.equal(next.reason, 'busy');
+}));
+
+test('fresh directory under a symlink resolves to the same lease and preserves existing permissions', async () => lab(async ({ root, spawn }) => {
+  const target = join(root, 'custom');
+  await mkdir(target, { mode: 0o750 });
+  const mode = (await stat(target)).mode;
+  const alias = join(root, 'custom-alias');
+  await symlink(target, alias);
+  const first = spawn();
+  assert.equal((await request(first, { type: 'open', file: join(alias, 'new', 'first.jsonl') })).type, 'acquired');
+  await request(first, { type: 'publish', incarnation: 'alias-owner' });
+  assert.equal((await stat(target)).mode, mode);
+  const next = await request(spawn(), { type: 'open', file: join(target, 'new', 'first.jsonl') });
+  assert.equal(next.type, 'conflict');
+}));
+
+test('non-directory target parent remains an initialization refusal without altering it', async () => lab(async ({ file, spawn }) => {
+  const before = await readFile(file, 'utf8');
+  const result = await request(spawn(), { type: 'open', file: join(file, 'child', 'first.jsonl') });
+  assert.equal(result.type, 'error');
+  assert.equal(await readFile(file, 'utf8'), before);
+}));
+
 test('canonical aliases share one lock independent of agent directory', async () => lab(async ({ root, file, spawn }) => {
   const alias = join(root, 'alias.jsonl'); await symlink(file, alias);
   const first = spawn();

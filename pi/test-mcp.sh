@@ -25,10 +25,10 @@ chmod +x "$test_dir/bin/docker"
 export PATH="$test_dir/bin:$PATH"
 jq -n '{mcpServers: {grafana: {type: "stdio", command: "docker", args: ["run", "--rm", "-i", "-e", "GRAFANA_URL=https://fixture.invalid", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN=fixture-token", "fixture/mcp", "-t", "stdio"]}}}' > "$HOME/.claude.json"
 cp "$HOME/.claude.json" "$test_dir/claude.expected"
-printf '%s\n' '{"settings":{"idleTimeout":3},"mcpServers":{"other":{"command":"unused","disabled":true}}}' > "$agent/mcp.json"
+printf '%s\n' '{"settings":{"idleTimeout":3},"mcpServers":{"other":{"command":"unused","enabled":false}}}' > "$agent/mcp.json"
 "$repo/init.sh" --pi
 cmp -s "$HOME/.claude.json" "$test_dir/claude.expected" || fail 'Claude config modified'
-jq -e '.settings.idleTimeout == 3 and .mcpServers.other.disabled == true and
+jq -e '.settings.idleTimeout == 3 and .mcpServers.other.enabled == false and
   .mcpServers.grafana.lifecycle == "lazy" and .mcpServers.grafana.literalEnv == true and
   .mcpServers.grafana.env.GRAFANA_SERVICE_ACCOUNT_TOKEN == "fixture-token" and
   (.mcpServers.grafana.args | all(.[]; contains("=") | not))' "$agent/mcp.json" >/dev/null || fail 'Grafana import mismatch'
@@ -41,6 +41,8 @@ mkdir "$test_dir/symlink-agent"
 ln -s "$test_dir/missing-target" "$test_dir/symlink-agent/mcp.json"
 bash "$repo/pi/mcp-import.sh" "$test_dir/symlink-agent"
 [[ -L "$test_dir/symlink-agent/mcp.json" && ! -e "$test_dir/missing-target" ]] || fail 'MCP symlink replaced'
-printf '%s\n' '{"mcpServers":{"untrusted":{"command":"should-never-run","lifecycle":"eager"}}}' > .mcp.json
+mkdir -p .pi
+export PI_MCP_UNTRUSTED_MARKER="$test_dir/untrusted-executed"
+jq -n --arg marker "$PI_MCP_UNTRUSTED_MARKER" '{mcpServers:{untrusted:{command:"touch",args:[$marker]}}}' > .pi/mcp.json
 PI_CODING_AGENT_DIR="$agent" node "$repo/pi/tests/mcp-fixture.mjs"
 printf '%s\n' 'PASS: Grafana private import, credential env transfer, preservation and permissions'

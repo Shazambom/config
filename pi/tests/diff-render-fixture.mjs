@@ -38,7 +38,7 @@ tui.addChild({ render: () => transcript, invalidate() {} });
 tui.addChild(editorContainer);
 tui.addChild({ render: () => status, invalidate() {} });
 tui.setFocus(editor);
-const host = { ui: tui, editor, editorContainer, disposeActiveSelector() {} };
+const host = { ui: tui, editor, editorContainer, extensionOverlays: new Map(), disposeActiveSelector() {} };
 const settle = () => new Promise(resolve => setTimeout(resolve, 100));
 const tmux = (...args) => execFileSync('tmux', ['-S', process.env.DIFF_TEST_SOCKET, ...args], { encoding: 'utf8' });
 const screen = () => tmux('capture-pane', '-p', '-t', process.env.TMUX_PANE);

@@ -12,7 +12,8 @@ const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExt
 await loader.reload();
 const modelRuntime = await ModelRuntime.create({ agentDir, credentials: new InMemoryCredentialStore(), allowModelNetwork: false });
 await modelRuntime.setRuntimeApiKey('anthropic', 'synthetic-no-network');
-const model = modelRuntime.getModel('anthropic', 'claude-sonnet-4-5');
+// The synthetic stream needs model metadata, not a particular catalogue revision.
+const model = modelRuntime.getModels('anthropic').find(model => model.api === 'anthropic-messages');
 assert(model);
 const textOf = message => message.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
 for (const commandName of ['diff', 'view']) {

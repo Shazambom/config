@@ -139,3 +139,25 @@ and the full RPC suite. Actual T3 0.1.11 leaf, controls, arena, full STOP and
 same-thread resume passed against the installed runtime and deployed adapter using
 private state and scripted providers. Live inference, GUI behavior and Linux were
 not exercised. UI autocomplete/render-width patches remain separately unsupported.
+
+## Full upgrades include every managed runtime patch
+
+A T3-only port was reported as the upgrade while setup still rejected autocomplete
+and render-width patches. Reporting those warnings did not satisfy the requested
+complete upgrade. Keep the user's capability scope intact: inventory every setup
+patch and both global/fallback runtimes before choosing tests, and require each
+capability to be patched or verified as supplied upstream. Only the user can
+accept an exclusion. A successful RPC receipt is not a whole-installation check.
+
+A clean npm install can hoist agent-core beside coding-agent. Resolve that verified
+adjacent scoped package when the nested package is absent; an existing invalid or
+symlinked nested package must still refuse. Keep private copies of patched type
+assets and test both layouts. The 1.8 distribution does not supply esbuild, so
+bundle regeneration uses the repository's explicit development dependency rather
+than an incidental compiler bundled by an older fallback.
+
+Ordinary setup must patch the fallback as well as a separately selected global
+runtime. A lockfile upgrade reinstalls pristine fallback assets; patching only the
+global CLI leaves that fallback unready until a later isolated launch repairs it.
+`pi/tests/delivery/both-runtimes.sh` reproduces a fresh fallback plus patched global,
+runs real setup twice, and checks both installations after each run.

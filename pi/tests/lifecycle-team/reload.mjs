@@ -20,7 +20,7 @@ try {
     await store.register({ id: 'worker', name: 'worker', parent: 'root', live: true });
     const hooks = new Map(), bus = new EventEmitter();
     let active = [], shutdowns = 0;
-    const ctx = { sessionManager: { getSessionId: () => reason, getEntries: () => [] }, isIdle: () => true, hasPendingMessages: () => false, shutdown: () => { shutdowns++; } };
+    const ctx = { sessionManager: { getSessionId: () => reason, getSessionFile: () => join(directory, `${reason}.jsonl`), getEntries: () => [] }, isIdle: () => true, hasPendingMessages: () => false, shutdown: () => { shutdowns++; } };
     extension({ on: (n, fn) => hooks.set(n, fn), events: { emit: (n, v) => bus.emit(n, v), on: (n, fn) => { bus.on(n, fn); return () => bus.off(n, fn); } }, registerFlag() {}, getFlag() { return false; }, registerTool() {}, registerCommand() {}, getActiveTools: () => active, setActiveTools: value => { active = value; } });
     await hooks.get('session_start')({ reason: 'startup' }, ctx);
     const old = store.state().members.worker;

@@ -39,6 +39,16 @@ pi_patch_completion_file() (
   # Unknown edits never enter this path.
   if [[ "$hash" == "$original" ]]; then
     pi_apply_completion_edit "$stage" "$patch_file" || return 1
+    # New layouts use a single transformation, historical versions migrate stages.
+    if [[ "$previous" == skip ]]; then
+      [[ "$(pi_completion_hash "$stage/editor.js")" == "$patched" ]] || {
+        echo 'Autocomplete patch output hash mismatch; leaving installed editor untouched.' >&2; return 1;
+      }
+      chmod "$mode" "$stage/editor.js" || return 1
+      mv "$stage/editor.js" "$file" || return 1
+      printf 'Patched Pi autocomplete acceptance: %s\n' "$file" >&2
+      return 0
+    fi
     [[ "$(pi_completion_hash "$stage/editor.js")" == "$previous" ]] || {
       echo 'Autocomplete v1 patch hash mismatch; leaving installed editor untouched.' >&2; return 1;
     }
@@ -58,6 +68,11 @@ pi_patch_completion_file() (
   mv "$stage/editor.js" "$file" || return 1
   printf 'Patched Pi autocomplete acceptance: %s\n' "$file" >&2
 )
+
+# One authoritative fallback version; older globals retain exact hash support.
+pi_completion_pinned_version() {
+  jq -er '.dependencies["@earendil-works/pi-coding-agent"]' "$(dirname -- "${BASH_SOURCE[0]}")/package.json"
+}
 
 pi_patch_completion() {
   local package="$1" policy="$2" patch_file="$3" version original previous deferred patched
@@ -80,10 +95,18 @@ pi_patch_completion() {
       previous=7f1876c9931b3063bc1c1d0afe762db6c9b3d0bee2926c05e6015d8541937a25
       deferred=1eef2f12363e3137eaa358307ec8943b333dd48b196a77cc1338b7348a40141b
       patched=407110f0f1cf216832f494200b5ae9ad295e582ef7f8f0a1b89f1dc5bf124f8e ;;
+    1.8.0)
+      original=f53dbde3af597d2a071f1c9b4da8e3f9019b1a5da42a5b063d3ec1356ed30d49
+      patched=415551475ab3571021b9c1c12279e22fc34f118e7140c4f41e97a5473cf8f3c1 ;;
     *) echo "Unrecognized pi-tui $version; autocomplete patch not applied: $package" >&2; return 1 ;;
   esac
-  if [[ "$policy" == pinned && "$version" != 0.85.1 ]]; then
+  if [[ "$policy" == pinned && "$version" != "$(pi_completion_pinned_version)" ]]; then
     echo "Pinned pi-tui version changed; review autocomplete patch: $package" >&2; return 1
+  fi
+  if [[ "$version" == 1.8.0 ]]; then
+    pi_patch_completion_file "$package/dist/components/editor.js" "$original" skip skip "$patched" \
+      "$(dirname -- "$patch_file")/path-completion-1.8.0.json" /dev/null /dev/null
+    return $?
   fi
   pi_patch_completion_file "$package/dist/components/editor.js" "$original" "$previous" "$deferred" "$patched" "$patch_file" \
     "$(dirname -- "$patch_file")/path-completion-accept.patch" "$(dirname -- "$patch_file")/path-completion-focus.patch"
@@ -116,10 +139,19 @@ pi_patch_completion_bundle() {
       deferred=add402ba4a738ea22f60a84fc02063ea3c72b66579ddc124895ad9a948bfb053
       patched=37acc8508d5daf27dd5f934cf7996383dc9a58d09ab89d93c81cc89c74c291de
       with_width='' ;;
+    1.8.0)
+      chunk=chunk-WXHIGTRT.js
+      original=7a2c3a553846f17f0ad0f2577a0d3657d7a46e1c49ccc16bc78b82f9e4902f34
+      patched=4ae347f557eb07918183220c1c1d7cac7a1660cf9742437f60aa3dec1a18d484 ;;
     *) echo "Unrecognized Pi bundle $version; autocomplete patch not applied: $package" >&2; return 1 ;;
   esac
-  if [[ "$policy" == pinned && "$version" != 0.85.1 ]]; then
+  if [[ "$policy" == pinned && "$version" != "$(pi_completion_pinned_version)" ]]; then
     echo "Pinned Pi version changed; review autocomplete patch: $package" >&2; return 1
+  fi
+  if [[ "$version" == 1.8.0 ]]; then
+    pi_patch_completion_file "$package/dist/bundle/chunks/$chunk" "$original" skip skip "$patched" \
+      "$(dirname -- "$patch_file")/path-completion-bundle-1.8.0.json" /dev/null /dev/null
+    return $?
   fi
   # This exact later bundle already contains all autocomplete stages.
   [[ "$(pi_completion_hash "$package/dist/bundle/chunks/$chunk")" != "$with_width" ]] || return 0

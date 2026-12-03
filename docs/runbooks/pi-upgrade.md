@@ -1,8 +1,11 @@
-# Upgrade Pi with T3 support
+# Upgrade Pi and its custom integrations
 
 Run commands from this repository's root. Pi's global runtime updates separately
 from the fallback runtime and extensions pinned in `pi/package-lock.json`.
 An upstream release is not automatically compatible with our native patches.
+A complete upgrade covers both runtimes and every managed integration, not just
+T3. Do not mark it complete while setup reports an unsupported custom patch.
+Only an explicit user instruction can exclude a capability from this scope.
 
 Read [RPC readiness lessons](../lessons/pi-rpc-readiness.md),
 [T3 integration lessons](../lessons/pi-t3-integration.md), and
@@ -60,15 +63,31 @@ for comparisons and bundle generation.
    hashes in `pi/rpc-readiness.sh`, along with affected fixtures. Keep unknown,
    mixed, modified and symlinked assets refusing mutation. Never make a future
    version pass by removing the guard or substituting a wildcard.
-5. Check the separate path-completion and render-width patches. If excluded from
-   this upgrade, report their warnings explicitly. RPC support does not imply UI
-   patch support. Do not change the fallback pin or unrelated extension pins just
-   to suppress warnings.
+5. Qualify autocomplete and render-width behavior in both the bundled CLI and
+   extension-resolved native TUI. Upstream may already implement an optimization;
+   verify its behavior and exact assets rather than reapply an obsolete patch.
+   RPC support alone is not a completed upgrade.
+6. Align the fallback Pi dependency and lockfile with the qualified release for a
+   full upgrade. Verify normal npm dependency hoisting, pinned-policy checks, and
+   maintenance compiler availability. Do not bump unrelated extension pins merely
+   to silence warnings; test their compatibility with the selected runtime.
 
-Use the repository test runtime as the esbuild supplier if the target no longer
-ships that compiler. Keep temporary evidence out of Git.
+Use the repository's explicit esbuild development dependency for bundle
+regeneration if the target no longer ships that compiler. Keep temporary evidence out of Git.
 
 ## Verify before deployment
+
+Keep a short coverage table for the global runtime, fallback runtime, autocomplete,
+render width, RPC/T3, Vim/selection/scrolling, diff/review, quotas, workflow,
+lifecycle, subagents/memory and wakeups. Record the actual CLI or SDK path for each
+check. A test that silently selects the old fallback is not latest-release proof.
+Run setup twice in a private repository with clean locked dependencies before
+promoting either runtime. Check all patch combinations and unknown-asset refusal.
+
+Run `pi/test-path-completion.sh` with `PI_PATH_CLI` set to the candidate executable,
+`pi/test-render-width.sh` and `pi/test-render-stability.sh` against the candidate
+package. Include the extension-resolved editor as well as the native bundle.
+Preserve Vim-on/off, delayed completion, ASCII/Unicode width and resize coverage.
 
 Run the candidate through the bundled runtime tests, not only source assertions:
 
@@ -128,7 +147,8 @@ bash pi/rpc-readiness.sh "$package" --check-json > "$work/installed-readiness.js
 bash pi/test-rpc-readiness.sh "$cli" > "$work/installed-rpc.log" 2>&1
 ```
 
-Inspect every exit status and the receipt. Setup exit zero alone is insufficient;
+Inspect every exit status, the receipt, and setup warnings. Any unsupported patch
+warning means a complete upgrade has not finished. Setup exit zero alone is insufficient;
 ordinary setup may warn and continue without RPC readiness. The delivery receipt
 proves static artifact checks only. Rerun the native T3 path against the deployed
 runtime and matching deployed adapter before calling T3 working.

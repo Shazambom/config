@@ -116,3 +116,16 @@ verification assertions propagate failure; an unconditional success message and
 a zero final shell exit can conceal an earlier failed assertion.
 
 Run `bash claude/test-pi-optimize.sh` for source-guidance contracts, isolated seeding, selected-Pi parser/catalog filtering, customization preservation, and archive/reseed behavior. It makes no paid model calls and launches no benchmark. It cannot prove live-model adherence, universal package behavior, task-level causality, or a performance gain. Private campaign logs retain incident-specific evidence; committed guidance contains only reusable corrections. Deployment remains through the existing `init.sh` path after source review.
+
+## Qualify upstream replacements before carrying a patch forward
+
+Pi 1.8 supplies `asciiVisibleWidth` in both bundled and native TUI code. Reapplying
+the old styled-ASCII rewrite is unnecessary. `render-width.sh` accepts only the
+verified upstream hashes, including the autocomplete-patched bundle, without
+changing width code. Unknown assets still fail qualification.
+
+`test-render-width.sh` removes only the fast path in a private reference and
+compares real width outputs and segmentation counts against upstream. It checks
+both native and bundled code, Unicode behavior, hash refusal and autocomplete
+composition. Run the fullscreen streaming/resize test as well; width equivalence
+alone does not prove terminal rendering or draft preservation.

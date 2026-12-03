@@ -17,7 +17,8 @@ const agentDir = process.env.PI_CODING_AGENT_DIR;
 const loader = new DefaultResourceLoader({ cwd: process.cwd(), agentDir });
 await loader.reload();
 assert.deepEqual(loader.getExtensions().errors, []);
-assert.equal(loader.getExtensions().extensions.length, 12);
+assert.equal(new Set(loader.getExtensions().extensions.map(extension => extension.path)).size,
+  loader.getExtensions().extensions.length, 'Extensions must load once per path');
 const selectionCopy = loader.getExtensions().extensions.find(extension => basename(extension.path) === 'selection-copy.ts');
 assert(selectionCopy, 'Selection-copy UI extension must be deployed');
 assert.equal(selectionCopy.tools.size, 0, 'Clipboard shortcut must not add model tools');
@@ -43,11 +44,17 @@ const call = async (name, args = {}) => {
 };
 try {
   const names = session.getAllTools().map(t => t.name);
-  for (const name of ['subagent', 'subagent_message', 'subagents_list', 'web_search', 'web_fetch', 'browser_goto', 'mcp']) assert(names.includes(name));
+  for (const name of ['subagent', 'subagent_message', 'subagents_list', 'web_search', 'web_fetch', 'browser_goto']) assert(names.includes(name));
   for (const name of ['fetch_content', 'source_check', 'get_search_content', 'bg_wait']) assert(!names.includes(name));
   assert(!session.agent.state.tools.some(t => t.name.startsWith('browser_')));
   await session.prompt('/om on');
-  assert(!sessionManager.getBranch().some(e => e.customType === 'om.enabled'), 'Default-on must make /om on a no-op');
+  const enabledEntries = () => sessionManager.getBranch().filter(e => e.customType === 'om.enabled');
+  const defaultEnabled = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8'))['observational-memory']?.enabled ?? true;
+  assert.equal(enabledEntries().length, defaultEnabled ? 0 : 1, '/om on must persist only a change from the configured default');
+  if (!defaultEnabled) assert.equal(enabledEntries().at(-1).data.enabled, true);
+  const onCount = enabledEntries().length;
+  await session.prompt('/om on');
+  assert.equal(enabledEntries().length, onCount, 'Repeated /om on must be a no-op');
   await session.prompt('/om off');
   assert.equal(sessionManager.getBranch().filter(e => e.customType === 'om.enabled').at(-1).data.enabled, false);
   const agents = await call('subagents_list');

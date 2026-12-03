@@ -222,4 +222,11 @@ key Enter
 draft '@~/fixture/epistemics.md '
 submit '@~/fixture/epistemics.md'
 jq -es 'any(.[]; .type=="key" and .data=="\r" and .pending>0)' "$work/events.jsonl" >/dev/null
+source "$repo/pi/path-completion.sh"
+native="$(pi_completion_package "$(dirname -- "$cli")")"
+node "$repo/pi/tests/path-completion-native.mjs" "$native/dist/index.js"
+core="$(pi_completion_cli_package "$cli")"
+if [[ "$(jq -r .version "$core/package.json")" == 1.8.0 ]]; then
+  node "$repo/pi/tests/path-completion-native.mjs" "$core/dist/bundle/chunks/chunk-WXHIGTRT.js"
+fi
 printf 'PASS: single-accept TUI completion, coalescing, cancellation including focus round-trip, query failures, identity, suffixes, quotes, slash dispatch, offline receipts\n'

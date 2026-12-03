@@ -1,10 +1,10 @@
 // Real timer -> bundled CLI -> loopback provider. Node is needed for concurrent RPC/SSE.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync, appendFileSync, readFileSync, realpathSync, statSync, cpSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync, realpathSync, statSync, readdirSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -19,7 +19,7 @@ function validateBundle(input) {
   assert.equal(cli, join(root, 'dist/bundle/cli.js'), 'not a canonical Pi bundle');
   const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(metadata.name, '@earendil-works/pi-coding-agent');
-  assert.equal(metadata.version, '1.0.4');
+  assert.equal(metadata.version, JSON.parse(readFileSync(join(repo, 'pi/package.json'), 'utf8')).dependencies['@earendil-works/pi-coding-agent'], 'bundle must match the qualified repository runtime');
   assert.equal(metadata.bin?.pi, 'dist/bundle/cli.js');
   assert.equal(realpathSync(join(root, metadata.bin.pi)), cli);
   assert.equal(sha256(cli), 'e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774', 'bundle identity changed');
@@ -44,7 +44,7 @@ function bundleFiles(root, relative = 'dist/bundle') {
   }).sort(([a], [b]) => a.localeCompare(b));
 }
 const sourceFiles = [['package.json', sha256(join(source.root, 'package.json'))], ...bundleFiles(source.root)];
-cpSync(source.root, copy, { recursive: true });
+execFileSync('bash', [join(repo, 'pi/tests/rpc-readiness/copy-package.sh'), source.root, copy]);
 assert.deepEqual([['package.json', sha256(join(copy, 'package.json'))], ...bundleFiles(copy)], sourceFiles, 'bundle copy differs from preflight');
 writeFileSync(join(evidence, 'bundle-files.json'), JSON.stringify(sourceFiles, null, 2));
 const cli = join(copy, 'dist/bundle/cli.js');

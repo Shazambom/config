@@ -16,6 +16,13 @@ pi_patch_render_width_bundle() (
       chunk=chunk-4DKZACXI.js
       original=1ba7ad08cbad8e2dc597fc2b9dc6263dd2a4d18761b0176bf214bdfd7e52b848
       patched=11474157714a8ac77e2cfc4ea3b77f3c05d37cf3406936dd6137b7d733c829fc ;;
+    1.8.0)
+      # Upstream asciiVisibleWidth handles styled ASCII and tabs before segmentation.
+      # Accept pristine and autocomplete-patched bundles only; no obsolete rewrite.
+      case "$(pi_completion_hash "$package/dist/bundle/chunks/chunk-WXHIGTRT.js")" in
+        7a2c3a553846f17f0ad0f2577a0d3657d7a46e1c49ccc16bc78b82f9e4902f34|4ae347f557eb07918183220c1c1d7cac7a1660cf9742437f60aa3dec1a18d484) return 0 ;;
+        *) echo 'Unrecognized Pi bundle hash; upstream render-width qualification refused.' >&2; return 1 ;;
+      esac ;;
     *) echo "Unrecognized Pi $version; render-width patch not applied." >&2; return 1 ;;
   esac
   file="$package/dist/bundle/chunks/$chunk"
@@ -38,13 +45,32 @@ pi_patch_render_width_bundle() (
   printf 'Patched Pi styled-text measurement: %s\n' "$file" >&2
 )
 
+pi_verify_native_render_width() {
+  local package="$1" version
+  version="$(jq -er 'select(.name == "@earendil-works/pi-tui") | .version' "$package/package.json")" || return 1
+  case "$version" in
+    1.8.0)
+      [[ "$(pi_completion_hash "$package/dist/utils.js")" == 953a1d6eb4000642469db59d10d3d602b10db88f23b6d1db309dcdb8a2ca0018 ]] || {
+        echo 'Unrecognized native pi-tui hash; upstream render-width qualification refused.' >&2; return 1;
+      } ;;
+    0.85.1|0.87.0|1.0.4) : ;; # Historical optimization was bundle-only.
+    *) echo "Unrecognized native pi-tui $version for render-width qualification." >&2; return 1 ;;
+  esac
+}
+
 pi_setup_render_width() {
-  local repo="$1" cli package
+  local repo="$1" cli package root
+  for root in "$repo/pi" "$repo/pi/node_modules/@earendil-works/pi-coding-agent"; do
+    package="$(pi_completion_package "$root")" || return 1
+    pi_verify_native_render_width "$package" || return 1
+  done
   pi_patch_render_width_bundle "$repo/pi/node_modules/@earendil-works/pi-coding-agent" "$repo/pi/patches/render-width-bundle.json" || return 1
   if [[ -z "${CONFIG_PI_HOME:-}" && -n "${CONFIG_PI_COMMAND_PATH:-}" ]]; then
     source "$repo/pi/command-path.sh"
     if cli="$(pi_real_command "$CONFIG_PI_COMMAND_PATH")" && package="$(pi_completion_cli_package "$cli")" &&
-       pi_patch_render_width_bundle "$package" "$repo/pi/patches/render-width-bundle.json"; then
+       pi_patch_render_width_bundle "$package" "$repo/pi/patches/render-width-bundle.json" &&
+       package="$(pi_completion_package "$(dirname -- "$cli")")" &&
+       pi_verify_native_render_width "$package"; then
       :
     else
       echo 'Warning: global Pi resize optimization was not applied; review its version/hash.' >&2

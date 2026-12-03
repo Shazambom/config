@@ -48,6 +48,10 @@ function rootIsGone(owner) {
 }
 
 export function acquireLease(file) {
+  // Pi may assign a persisted session path before creating its directory. Only
+  // acquisition provisions that exact parent; read-only owner probes stay inert.
+  // Canonicalize afterward so existing symlink aliases still share one lease.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const canonical = canonicalFile(file);
   const directory = join(dirname(canonical), '.pi-lifecycle');
   mkdirSync(directory, { recursive: true, mode: 0o700 });

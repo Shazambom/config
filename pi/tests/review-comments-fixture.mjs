@@ -234,7 +234,9 @@ const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExt
 await loader.reload();
 const runtime = await ModelRuntime.create({ agentDir, credentials: new InMemoryCredentialStore(), allowModelNetwork: false });
 await runtime.setRuntimeApiKey('anthropic', 'synthetic-no-network');
-const model = runtime.getModel('anthropic', 'claude-sonnet-4-5');
+// The synthetic stream needs model metadata, not a particular catalogue revision.
+const model = runtime.getModels('anthropic').find(model => model.api === 'anthropic-messages');
+assert(model, 'An Anthropic model must be available for the synthetic stream');
 const { session } = await createAgentSession({ cwd, agentDir, modelRuntime: runtime, model, tools: ['review_comments'], resourceLoader: loader, sessionManager: manager, settingsManager });
 const active = controller();
 const activeComment = [...active.load().values()].find(comment => comment.text === 'A fresh comment at a resolved location.');

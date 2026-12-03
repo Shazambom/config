@@ -204,3 +204,10 @@ Use `pi/tests/wakeups-runtime/cli-batch.mjs` for the held-batch assertions and
 setup costs before reuse. Compare actual `pi/agent/wakeups/runtime.mjs` function
 identity and provider inputs, with `pi/agent/lifecycle/session-lifecycle.ts`
 ownership. This finding does not prescribe cache-busting or another IPC layer.
+
+The batch test entrypoint must pass the resolved canonical CLI to its driver.
+Qualify its version against the repository runtime pin, retain its entry hash
+check, and use the private package copier so npm-hoisted dependencies remain
+available. Canonicalize the evidence directory on macOS, where `/var` aliases
+`/private/var`. The sequential and parallel held-batch checks exercise real timer
+notices and both original tool results at the next provider request.

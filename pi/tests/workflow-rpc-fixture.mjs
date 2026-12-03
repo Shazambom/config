@@ -8,9 +8,11 @@ import { join } from 'node:path';
 const agentDir = process.env.PI_CODING_AGENT_DIR;
 const cli = process.env.PI_WORKFLOW_CLI;
 const expected = readFileSync(join(process.env.HOME, '.claude/commands/tdd.md'), 'utf8');
-const manualPath = join(agentDir, 'skills/timeline/SKILL.md');
-const manual = '---\nname: timeline\ndescription: Manual timeline fixture\ndisable-model-invocation: true\n---\nExact manual instructions. Read references/evidence.md relative to this skill.\n';
-mkdirSync(join(agentDir, 'skills/timeline'), { recursive: true });
+const manualName = 'portable-rpc-manual-fixture';
+const manualDir = join(agentDir, 'skills', manualName);
+const manualPath = join(manualDir, 'SKILL.md');
+const manual = `---\nname: ${manualName}\ndescription: Manual RPC fixture\ndisable-model-invocation: true\n---\nExact manual instructions. Read references/evidence.md relative to this skill.\n`;
+mkdirSync(manualDir, { recursive: true });
 writeFileSync(manualPath, manual);
 const noSkills = process.env.PI_WORKFLOW_NO_SKILLS === '1';
 const requests = [];
@@ -28,17 +30,17 @@ const server = createServer(async (req, res) => {
     const text = typeof last.content === 'string' ? last.content : last.content.map(part => part.text ?? '').join('');
     if (last.role === 'user' && text === 'LOOKUP_TDD') {
       call = { name: 'load_workflow', arguments: JSON.stringify({ name: '/tdd' }) };
-    } else if (last.role === 'user' && text === '/timeline') {
-      assert(!JSON.stringify(body.messages.filter(m => m.role === 'system')).includes('<name>timeline</name>'), 'Manual skill stays out of proactive catalog');
-      call = { name: 'load_workflow', arguments: JSON.stringify({ name: '/timeline' }) };
+    } else if (last.role === 'user' && text === `/${manualName}`) {
+      assert(!JSON.stringify(body.messages.filter(m => m.role === 'system')).includes(`<name>${manualName}</name>`), 'Manual skill stays out of proactive catalog');
+      call = { name: 'load_workflow', arguments: JSON.stringify({ name: `/${manualName}` }) };
     } else if (last.role === 'tool') {
       const args = JSON.parse(body.messages.at(-2).tool_calls[0].function.arguments);
-      const isManual = args.name === '/timeline';
+      const isManual = args.name === `/${manualName}`;
       if (isManual && noSkills) {
-        assert.equal(text, 'Workflow not found in the discovered index: /timeline');
+        assert.equal(text, `Workflow not found in the discovered index: /${manualName}`);
       } else {
         assert(text.includes(`Path: ${isManual ? manualPath : join(process.env.HOME, '.claude/commands/tdd.md')}`), text);
-        assert(text.includes(`Relative references: ${isManual ? join(agentDir, 'skills/timeline') : join(process.env.HOME, '.claude/commands')}`));
+        assert(text.includes(`Relative references: ${isManual ? manualDir : join(process.env.HOME, '.claude/commands')}`));
         assert(text.endsWith(isManual ? manual : expected));
       }
     } else {
@@ -79,8 +81,8 @@ try {
   assert(index.success);
   assert(index.data.commands.some(c => c.name === 'tdd' && c.source === 'prompt'));
   assert(!index.data.commands.some(c => c.name === 'skill:tdd'));
-  assert.equal(index.data.commands.some(c => c.name === 'skill:timeline' && c.source === 'skill'), !noSkills);
-  for (const [id, message] of [['manual', '/timeline'], ['native', '/tdd NATIVE_ARGUMENT'], ['lookup', 'LOOKUP_TDD']]) {
+  assert.equal(index.data.commands.some(c => c.name === `skill:${manualName}` && c.source === 'skill'), !noSkills);
+  for (const [id, message] of [['manual', `/${manualName}`], ['native', '/tdd NATIVE_ARGUMENT'], ['lookup', 'LOOKUP_TDD']]) {
     const ended = receive('agent_end');
     const accepted = await command({ type: 'prompt', id, message });
     assert(accepted.success, JSON.stringify(accepted));
@@ -88,7 +90,7 @@ try {
     if (failure) throw failure;
   }
   assert.equal(requests.length, 5);
-  console.log(`PASS: ${cli}: restricted fresh RPC CLI /timeline input -> load_workflow -> ${noSkills ? 'not found with --no-skills' : 'unchanged hidden skill'}; native /tdd expansion and prompt lookup at provider boundary.`);
+  console.log(`PASS: ${cli}: restricted fresh RPC CLI /${manualName} input -> load_workflow -> ${noSkills ? 'not found with --no-skills' : 'unchanged hidden skill'}; native /tdd expansion and prompt lookup at provider boundary.`);
 } finally {
   clearTimeout(timeout);
   child.kill('SIGTERM');

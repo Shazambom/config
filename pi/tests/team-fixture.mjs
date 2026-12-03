@@ -74,6 +74,30 @@ try {
   const until = async (predicate, label) => { const deadline = Date.now() + 5000; while (!predicate()) { if (Date.now() > deadline) throw new Error(`Deadline: ${label}`); await new Promise(resolve => setTimeout(resolve, 10)); } };
   const hold = id => { let release; const promise = new Promise(resolve => { release = resolve; }); holds.set(id, promise); return () => { holds.delete(id); release(); }; };
   const observed = (id, marker) => (captures.get(id) ?? []).some(c => JSON.stringify(c.messages).includes(marker));
+  const capturedTools = ctx => {
+    if (ctx.tools) return ctx.tools;
+    const tools = new Map();
+    for (const m of ctx.messages ?? []) {
+      if (m.role !== 'system') continue;
+      for (const t of m.toolsRemoved ?? []) tools.delete(t.name);
+      for (const t of m.toolsAdded ?? []) tools.set(t.name, t);
+    }
+    return [...tools.values()];
+  };
+  const capturedSystemPrompt = ctx => {
+    if (typeof ctx.systemPrompt === 'string') return ctx.systemPrompt;
+    const parts = [];
+    const sections = new Map();
+    for (const m of ctx.messages ?? []) {
+      if (m.role !== 'system') continue;
+      const text = typeof m.content === 'string' ? m.content : (m.content ?? []).filter(b => b.type === 'text').map(b => b.text).join('');
+      if (text) parts.push(text);
+      for (const [k, v] of Object.entries(m.sections ?? {})) {
+        if (v === null) sections.delete(k); else sections.set(k, v);
+      }
+    }
+    return [...parts, ...sections.values()].join('\n\n');
+  };
   async function makeSession(id, arenaHooks, autoExit = false) {
     if (autoExit) process.env.PI_SUBAGENT_AUTO_EXIT = '1'; else delete process.env.PI_SUBAGENT_AUTO_EXIT;
     process.env.PI_TEAM_DIR = stateDir;
@@ -137,14 +161,14 @@ try {
   const b = await makeSession('b');
   assert(!root.api.getActiveTools().includes('team_send'));
   await root.session.prompt('off schema');
-  assert(!JSON.stringify(captures.get('root').at(-1).tools).includes('team_send'));
-  assert(!captures.get('root').at(-1).systemPrompt.includes('team_send'));
-  assert(!JSON.stringify(captures.get('root').at(-1)).includes('Team ON.'));
+  assert(!JSON.stringify(capturedTools(captures.get('root').at(-1))).includes('team_send'));
+  assert(!capturedSystemPrompt(captures.get('root').at(-1)).includes('team_send'));
+  assert(!capturedSystemPrompt(captures.get('root').at(-1)).includes('Team ON.'));
   await root.session.prompt('/team on');
   await a.session.prompt('on schema');
   assert(a.api.getActiveTools().includes('team_send'));
-  assert(JSON.stringify(captures.get('a').at(-1).tools).includes('team_send'));
-  assert(captures.get('a').at(-1).systemPrompt.includes('team_send'));
+  assert(JSON.stringify(capturedTools(captures.get('a').at(-1))).includes('team_send'));
+  assert(capturedSystemPrompt(captures.get('a').at(-1)).includes('team_send'));
 
   await store.send('a', { to: 'orchestrator', message: 'IDLE_ROOT_ACTIVE' });
   await until(() => observed('root', 'IDLE_ROOT_ACTIVE'), 'idle root must wake without a prompt');
@@ -349,9 +373,9 @@ try {
   await Promise.all(sessions.map(s => s.waitForIdle()));
   await root.session.prompt('/team off');
   await b.session.prompt('off propagation');
-  assert(!JSON.stringify(captures.get('b').at(-1).tools).includes('team_send'));
-  assert(!captures.get('b').at(-1).systemPrompt.includes('team_send'));
-  assert(!JSON.stringify(captures.get('b').at(-1)).includes('Team ON.'));
+  assert(!JSON.stringify(capturedTools(captures.get('b').at(-1))).includes('team_send'));
+  assert(!capturedSystemPrompt(captures.get('b').at(-1)).includes('team_send'));
+  assert(!capturedSystemPrompt(captures.get('b').at(-1)).includes('Team ON.'));
   const logBefore = readFileSync(join(stateDir, 'messages.jsonl'), 'utf8');
   await assert.rejects(store.send('a', { to: 'bob', message: 'off rejected' }), /OFF/);
   assert.equal(readFileSync(join(stateDir, 'messages.jsonl'), 'utf8'), logBefore);

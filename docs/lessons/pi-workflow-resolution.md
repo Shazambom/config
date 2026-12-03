@@ -81,3 +81,8 @@ entry-point backup migration, preservation of custom references and entry points
 symlink refusal, and idempotence. Runtime `load_workflow("how")` confirmed the
 installed wording after `init.sh --pi`. These prove deployment, not improved model
 behavior; no prospective comparison has established the proposed benefit.
+
+Keep fixture skill names distinct from bundled skills. A synthetic `timeline`
+under the test agent directory lost to the authoritative Claude copy with the
+same name. Use an unmistakable fixture-only name and still assert exact source
+path, unchanged body, hidden catalog status and manual invocation.

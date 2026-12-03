@@ -127,3 +127,5 @@ cp "$work/setup-real.sh" "$private/pi/setup.sh"
 jq -e '.google_search_api_key == "synthetic-delivery-key" and .google_cse_id == "synthetic-delivery-engine"' "$work/pty-state/agent/extensions/web-search/auth.json" >/dev/null
 bash "$repo/pi/tests/delivery/identity-faults.sh" "$work"
 echo 'PASS: collision, broken observer, ordinary no-check, static pass, concurrency, asset/version failures, errexit, cancellation uncertainty'
+
+bash "$repo/pi/tests/delivery/both-runtimes.sh" "$work" "$repo"

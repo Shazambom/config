@@ -28,6 +28,7 @@ bash "$repo/pi/render-width.sh"
 # Keep the fallback pin and independently updated CLI versions unchanged. Install the
 # client-neutral RPC fix only when this selected runtime is a verified version.
 rpc_package="$repo/pi/node_modules/@earendil-works/pi-coding-agent"
+fallback_rpc_package="$rpc_package"
 if [[ -z "${CONFIG_PI_HOME:-}" && -n "${CONFIG_PI_COMMAND_PATH:-}" ]]; then
   source "$repo/pi/command-path.sh"
   rpc_cli="$(pi_real_command "$CONFIG_PI_COMMAND_PATH")"
@@ -39,6 +40,9 @@ if [[ -z "${CONFIG_PI_HOME:-}" && -n "${CONFIG_PI_COMMAND_PATH:-}" ]]; then
 fi
 if [[ -n "$handoff" ]]; then
   jq -n --arg package "$rpc_package" '{package: $package}' > "$handoff"
+fi
+if [[ "$rpc_package" != "$fallback_rpc_package" ]] && ! bash "$repo/pi/rpc-readiness.sh" "$fallback_rpc_package" >&2; then
+  echo 'Warning: fallback Pi RPC readiness is unavailable; review its version/hash.' >&2
 fi
 if [[ -z "$rpc_package" ]] || ! bash "$repo/pi/rpc-readiness.sh" "$rpc_package" >&2; then
   echo 'Warning: RPC readiness is unavailable for this runtime. --t3 will refuse to start; ordinary terminal mode is unchanged.' >&2

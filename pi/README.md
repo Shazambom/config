@@ -54,13 +54,12 @@ directory. Passing `regular` as a second argument is a negative control: the tes
 must fail when normal tool updates emit scrollback-clear sequences. This test
 checks terminal contents, not GPU compositing or native iTerm2 pane focus.
 
-`pi/render-width.sh` applies a version/hash-guarded optimization to native CLI
-bundles for Pi 0.85.1 and 0.87.0, after the autocomplete patches. Once ANSI styling
-is stripped, printable ASCII uses its length instead of Unicode segmentation.
-Unicode retains the original path. This reduces measured long-history resize work;
-it does not establish the cause of every reported stall. Unknown assets are left
-untouched. Restart Pi after deployment: `/reload` cannot replace the native bundle.
-The standalone SDK/TUI packages are not changed by this optimization.
+`pi/render-width.sh` checks exact version and asset hashes. Historical bundles
+receive a styled-ASCII optimization after autocomplete patching. Pi 1.8 already
+supplies that fast path, so setup verifies its bundled and native TUI assets
+without rewriting width code. Unicode retains upstream behavior. Unknown assets
+are left untouched. These checks do not establish the cause of every resize stall.
+Restart Pi after deployment; `/reload` cannot replace the native bundle.
 
 `bash pi/test-render-width.sh [coding-agent-package]` checks native-bundle width
 results, avoidance of unnecessary segmentation, deployment guards, and coexistence
@@ -1093,7 +1092,8 @@ instructions. No video tools, extra extensions, or upstream skills are installed
 ## Source of truth and portability
 
 For runtime updates, follow the [Pi upgrade runbook](../docs/runbooks/pi-upgrade.md),
-including T3 compatibility checks, deployment verification and recovery.
+including autocomplete, resize, T3, fallback-runtime checks, deployment verification
+and recovery.
 
 - `pi/agent/settings.json`: versioned defaults; `setup.sh` adds command paths.
   Installation, discovery, and deployment use Bash; jq handles JSON.

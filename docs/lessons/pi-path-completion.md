@@ -32,3 +32,18 @@ the stale-snapshot keyboard guard in both pinned and 1.0.4 editors; mouse accept
 was not fixed or runtime-tested here. Unsupported future versions still require
 review and explicit hash support. The separate render-width patch does not support
 1.0.4 and is outside this fix.
+
+## Pi 1.8 editor layout
+
+The async editor still accepts stale path prefixes without the repository fix.
+The 1.8 port records selection identity and text/cursor snapshots, refreshes the
+menu, then replays Enter or Tab only while that acceptance remains current.
+Focus loss and further input cancel the pending acceptance. Provider rejection
+clears the menu rather than leaving the request chain rejected.
+
+`path-completion-1.8.0.json` and `path-completion-bundle-1.8.0.json` patch the two
+separate editor assets. `path-completion-native.mjs` exercises the extension-visible
+class; the tmux suite exercises the bundled editor with Vim on and off. Keep both.
+The fallback version comes from `pi/package.json`; do not relabel old fixture bytes
+with the new version to make a guard test pass. Historical migration tests require
+an actual historical package via `PI_PATH_PACKAGE`.

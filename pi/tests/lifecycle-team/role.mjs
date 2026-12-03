@@ -39,7 +39,7 @@ const pi = {
   appendEntry() { throw new Error('Unexpected session entry in quiet fixture'); },
 };
 const context = {
-  sessionManager: { getSessionId: () => 'private-fixture', getEntries: () => [] },
+  sessionManager: { getSessionId: () => 'private-fixture', getSessionFile: () => join(directory, 'private-fixture.jsonl'), getEntries: () => [] },
   isIdle: () => true, hasPendingMessages: () => false,
   shutdown: () => { shutdowns++; },
 };

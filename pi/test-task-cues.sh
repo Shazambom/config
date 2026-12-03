@@ -13,7 +13,7 @@ case "$cli" in "$candidate"/*) ;; *) echo 'CLI must be a prepared private candid
 expected=e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774
 actual=$(shasum -a 256 "$cli" | awk '{print $1}')
 [[ "$actual" == "$expected" ]] || { echo 'Selected CLI entry hash changed; ask the parent to verify it' >&2; exit 2; }
-runtime_expected=3a772f29855c0016855c0a7836b0db675c36acfdac928315f2f7002f1e9fcd83
+runtime_expected=3f776d3eeba2e13e7a899db7f3b34bb540f6b1cb9b828697b0bf91a2ec613fa1
 runtime_actual=$(shasum -a 256 "$cli_dir/cli-runtime.js" | awk '{print $1}')
 [[ "$runtime_actual" == "$runtime_expected" ]] || { echo 'Bundled runtime hash changed; ask the parent to verify it' >&2; exit 2; }
 # Node is required for the installed CLI, concurrent RPC/SSE and extension tests.

@@ -29,7 +29,7 @@ for (const status of ['pending', 'unprotected', 'revoked-at-lock']) {
   const capture = workerLaunches(pi, process.env.PI_CODING_AGENT_DIR);
   let launchCalls = 0;
   installArena(pi, { async launch() { launchCalls++; capture(); throw new Error('Launch must not be reached'); }, async watch() { throw new Error('No worker'); }, close() {} });
-  const ctx = { sessionManager: { getSessionId: () => status }, mode: 'print', ui: { notify() {} } };
+  const ctx = { sessionManager: { getSessionId: () => status, getSessionFile: () => join(directory, `${status}.jsonl`) }, mode: 'print', ui: { notify() {} } };
   if (status === 'revoked-at-lock') mkdirSync(join(store.dir, 'lock'));
   const running = commands.get('arena').handler('synthetic', ctx);
   if (status === 'revoked-at-lock') { receipt = { managed: true, status: 'unprotected' }; rmSync(join(store.dir, 'lock'), { recursive: true }); }

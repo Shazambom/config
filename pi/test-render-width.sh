@@ -15,6 +15,7 @@ else ln -s "$repo/pi/node_modules" "$work/package/node_modules"; fi
 case "$(jq -r .version "$package/package.json")" in
   0.85.1) chunk=chunk-JVUZSMYM.js ;;
   0.87.0) chunk=chunk-4DKZACXI.js ;;
+  1.8.0) source "$repo/pi/tests/render-width-upstream.sh"; exit 0 ;;
   *) echo 'Unsupported fixture version' >&2; exit 1 ;;
 esac
 file="$work/package/dist/bundle/chunks/$chunk"

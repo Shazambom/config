@@ -4,7 +4,8 @@ set -euo pipefail
 umask 077
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo/pi/command-path.sh"
-cli="$(pi_real_command "$(command -v pi)")"
+# Optional second argument selects a private bundled CLI for upgrade qualification.
+cli="$(pi_real_command "${2:-$(command -v pi)}")"
 package="${cli%/dist/bundle/cli.js}"
 [[ "$package" != "$cli" ]] || exit 2
 work="$(mktemp -d "${TMPDIR:-/tmp}/pi-delivery.XXXXXX")"
@@ -28,6 +29,9 @@ done
 # Select the copied installed runtime as the private fallback.
 rm -rf "$work/repo/pi/node_modules/@earendil-works/pi-coding-agent"
 ln -s "$work/package" "$work/repo/pi/node_modules/@earendil-works/pi-coding-agent"
+# This fixture explicitly selects executable dependencies; it must not ask setup
+# to install a changed lockfile from the shared source checkout.
+cp "$work/repo/pi/package-lock.json" "$work/repo/pi/node_modules/.portable-lock.json"
 # Force a controlled apply refusal, while preserving the check implementation.
 cp "$work/repo/pi/rpc-readiness.sh" "$work/repo/pi/rpc-readiness-real.sh"
 printf '#!/usr/bin/env bash\nif [[ ${2:---apply} == --apply ]]; then echo "Controlled RPC patch refusal" >&2; exit 1; fi\nexec bash "$(dirname "$0")/rpc-readiness-real.sh" "$@"\n' > "$work/repo/pi/rpc-readiness.sh"
@@ -36,7 +40,7 @@ bash "$repo/pi/rpc-readiness.sh" "$work/package" > "$work/prepare-good.log"
 bash "$repo/pi/rpc-readiness.sh" "$work/package" --check-json > "$work/positive-observation.json" 2> "$work/positive-observation.log"
 if bash "$repo/pi/rpc-readiness.sh" "$work/package" --check > "$work/initial-check.log" 2>&1; then
   (cd "$work/package"; GIT_CEILING_DIRECTORIES="$work" git apply -R "$repo/pi/patches/rpc-readiness.patch")
-  chunk=dist/bundle/chunks/chunk-Q6QBNASS.js
+  chunk=dist/bundle/chunks/chunk-F5RK6SS3.js
   jq -jn --rawfile code "$work/package/$chunk" --slurpfile edits "$repo/pi/patches/rpc-readiness-bundle.json" '
     reduce $edits[0][] as $edit ($code; split($edit.new) as $parts |
       if ($parts|length) != 2 then error("reverse match") else $parts|join($edit.old) end)

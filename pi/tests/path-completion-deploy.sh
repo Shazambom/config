@@ -5,6 +5,15 @@ source "$repo/pi/path-completion.sh"
 umask 077
 work="$(mktemp -d "${TMPDIR:-/tmp}/pi-path-deploy.XXXXXX")"
 trap 'printf "Deployment proof artifacts: %s\n" "$work"' EXIT
+source_core="${PI_PATH_PACKAGE:-$repo/pi/node_modules/@earendil-works/pi-coding-agent}"
+source_version="$(jq -er .version "$source_core/package.json")"
+if [[ "$source_version" == 1.8.0 ]]; then
+  source "$repo/pi/tests/path-completion-latest-deploy.sh"
+  exit 0
+fi
+# Historical migration checks below require actual 0.85.1 bytes, never relabel
+# whichever runtime happens to be installed after a dependency upgrade.
+[[ "$source_version" == 0.85.1 ]] || { echo "Unsupported migration fixture $source_version" >&2; exit 1; }
 patch_file="$repo/pi/patches/path-completion.patch"
 bundle_patch="$repo/pi/patches/path-completion-bundle.json"
 accept_patch="$repo/pi/patches/path-completion-accept.patch"
@@ -79,8 +88,10 @@ bundle_fixture() {
   esac
   chmod 644 "$target/dist/bundle/chunks/$chunk"
 }
-source_core="$repo/pi/node_modules/@earendil-works/pi-coding-agent"
-source_package="$(pi_completion_package "$repo/pi")"
+source_package="$(pi_completion_package "$source_core")"
+# Historical fixture policy is global when it is no longer the fallback pin.
+# The latest branch above exercises the current authoritative pinned version.
+pi_completion_pinned_version() { printf '%s\n' "$source_version"; }
 pinned="$work/repo/pi/node_modules/@earendil-works/pi-tui"
 pinned_core="$work/repo/pi/node_modules/@earendil-works/pi-coding-agent"
 fixture "$pinned" "$source_package" 0.85.1

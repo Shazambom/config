@@ -44,7 +44,9 @@ wait_event 'any(.[];.event=="ready")'
 sleep 0.2
 tmux -S "$socket" capture-pane -p -t proof > "$work/before.txt"
 # Do not accept a silently failed Vim extension or a different installed runtime.
-grep -q 'v1.0.4' "$work/before.txt"
+version="$("$cli" --version)"
+printf '%s\n' "$version" > "$work/version.txt"
+grep -Fq "v$version" "$work/before.txt"
 grep -q 'INSERT 1:11' "$work/before.txt"
 read -r row col < <(awk 'index($0,"SELECTION_TARGET") {print NR,index($0,"SELECTION_TARGET");exit}' "$work/before.txt")
 [[ -n "$row" && -n "$col" ]]

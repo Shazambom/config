@@ -47,3 +47,9 @@ Separate persisted note evidence, context preparation and actual recovery outcom
 Source and repeatable acceptance commands:
 [shazam-pi-goals](https://github.com/Shazambom/shazam-pi-goals), `docs/TASKS.md`,
 `scripts/test-runtime.sh`, `test/integration.test.ts`, `test/native-bridge.test.ts`.
+
+Native MCP qualification must execute codemode through AgentSession's tool
+pipeline. Calling the raw tool's `execute()` bypasses the readiness hooks that
+connect MCP servers. The synthetic MCP fixture checks discovery, an actual stdio
+echo result in the next provider request, and refusal to run an untrusted project
+server. This is not live Grafana proof.
