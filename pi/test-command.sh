@@ -5,14 +5,22 @@ test_dir="$(mktemp -d "${TMPDIR:-/tmp}/pi command.XXXXXX")"
 test_dir="$(cd -- "$test_dir" && pwd -P)"
 trap 'rm -rf -- "$test_dir"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+source "$repo/pi/runtime.sh"
+source "$repo/pi/jq.sh"
+ensure_pi_jq
 export HOME="$test_dir/home" PATH="$test_dir/bin:$PATH"
-unset CONFIG_PI_HOME TMUX
-mkdir -p "$HOME" "$test_dir/bin" "$test_dir/package/dist/bundle" "$test_dir/repo quote's/pi"
+unset CONFIG_PI_HOME TMUX REX_BLOCK REX_BIN_DIR REX_SERVER
+mkdir -p "$HOME" "$test_dir/bin" "$test_dir/package/dist/bundle" "$test_dir/repo quote's/pi" "$test_dir/repo quote's/tmux" "$test_dir/repo quote's/iterm2"
 fixture="$test_dir/repo quote's"
 cp "$repo/pi.sh" "$fixture/pi.sh"
 cp "$repo/pi/command-path.sh" "$repo/pi/install-command.sh" "$repo/pi/launch-args.sh" "$fixture/pi/"
-mkdir -p "$fixture/iterm2"
+[[ ! -f "$repo/pi/terminal-mux.sh" ]] || cp "$repo/pi/terminal-mux.sh" "$fixture/pi/"
 cp "$repo/iterm2/launch.sh" "$fixture/iterm2/"
+export PI_TEST_TERM_SETUP_LOG="$test_dir/term-setup"
+for target in tmux/setup.sh iterm2/setup.sh iterm2/runtime.sh; do
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q >> "$PI_TEST_TERM_SETUP_LOG"\n' "$target" > "$fixture/$target"
+  chmod +x "$fixture/$target"
+done
 export PI_TEST_INIT_LOG="$test_dir/init-args"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\\n" "$@" > "$PI_TEST_INIT_LOG"' > "$fixture/init.sh"
 chmod +x "$fixture/init.sh"
@@ -36,12 +44,16 @@ cmp "$PI_TEST_ENTRY" "$test_dir/expected-wrapper" || fail 'Non-idempotent wrappe
 source "$fixture/pi/command-path.sh"
 [[ "$(pi_real_command "$PI_TEST_ENTRY")" == "$PI_TEST_REAL" ]] || fail 'Underlying CLI resolution'
 cd "$fixture"
+: > "$PI_TEST_TERM_SETUP_LOG"
 pi -p 'two words' '--literal' </dev/null
 printf 'cli\n%s\n-p\ntwo words\n--literal\n' "$PWD" > "$test_dir/expected"
 cmp "$PI_TEST_LOG" "$test_dir/expected" || fail 'Headless argument/cwd routing'
 grep -qx -- '--pi-no-terminal' "$PI_TEST_INIT_LOG" || fail 'Headless launch configured terminal integration'
+[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'Headless launch ran terminal setup'
 # T3 is explicit. Its normal launches must verify the selected runtime first.
+: > "$PI_TEST_TERM_SETUP_LOG"
 pi --mode rpc --team --t3 </dev/null
+[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'T3 RPC launch ran terminal setup'
 printf 'cli\n%s\n--mode\nrpc\n--team\n--t3\n' "$PWD" > "$test_dir/expected"
 cmp "$PI_TEST_LOG" "$test_dir/expected" || fail 'T3 arguments changed'
 printf '%s\n--check\n' "$test_dir/package" > "$test_dir/expected-ready"
@@ -66,11 +78,14 @@ pi_is_launcher "$PI_TEST_ENTRY" || fail 'Update did not restore wrapper'
 [[ "$(pi_real_command "$PI_TEST_ENTRY")" == "$PI_TEST_REAL" ]] || fail 'Update lost CLI'
 
 run_tty() {
-  printf '#!/usr/bin/env bash\n%s\n' "$1" > "$test_dir/tty.sh"
+  printf '#!/usr/bin/env bash\n%s\nrc=$?\nprintf "%%s\\n" "$rc" > %q\nexit "$rc"\n' "$1" "$test_dir/tty.rc" > "$test_dir/tty.sh"
+  rm -f "$test_dir/tty.rc"
   case "$(uname -s)" in
-    Darwin) script -q /dev/null bash "$test_dir/tty.sh" >/dev/null ;;
-    *) printf -v tty_command 'bash %q' "$test_dir/tty.sh"; script -q -e -c "$tty_command" /dev/null >/dev/null ;;
+    Darwin) script -q /dev/null bash "$test_dir/tty.sh" >/dev/null || true ;;
+    *) printf -v tty_command 'bash %q' "$test_dir/tty.sh"; script -q -e -c "$tty_command" /dev/null >/dev/null || true ;;
   esac
+  [[ -f "$test_dir/tty.rc" ]] || return 1
+  return "$(< "$test_dir/tty.rc")"
 }
 for terminal in iTerm.app Apple_Terminal vscode ''; do
   run_tty "TERM_PROGRAM='$terminal' pi 'two words'"
@@ -87,14 +102,143 @@ for terminal in iTerm.app Apple_Terminal vscode ''; do
 done
 run_tty 'unset TERM_PROGRAM; pi "no terminal identification"'
 if grep -Fxq -- '-CC' "$PI_TEST_LOG"; then fail 'Control mode used without terminal identification'; fi
+: > "$PI_TEST_TERM_SETUP_LOG"
 TERM_PROGRAM=iTerm.app pi 'noninteractive input' </dev/null
 grep -qx cli "$PI_TEST_LOG" || fail 'tmux used without a TTY'
+[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'Non-TTY launch ran terminal setup'
 for args in '--help' '--version' '-p prompt' '--mode rpc' '--mode=json' '--list-models'; do
+  : > "$PI_TEST_TERM_SETUP_LOG"
   run_tty "TERM_PROGRAM=iTerm.app pi $args"
   grep -qx cli "$PI_TEST_LOG" || fail "tmux used for $args"
+  [[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail "Headless/non-interactive flag ($args) ran terminal setup"
 done
 rm "$PI_TEST_ENTRY"
 cp "$PI_TEST_REAL" "$PI_TEST_ENTRY"
 if bash "$fixture/pi/install-command.sh" "$PI_TEST_ENTRY" 2>/dev/null; then fail 'Overwrote unmanaged executable'; fi
 cmp "$PI_TEST_ENTRY" "$PI_TEST_REAL" || fail 'Unmanaged executable changed'
-printf '%s\n' 'PASS: executable wrapper, idempotence, CLI resolution, arguments/cwd, exit status, update repair, real TTY iTerm2/native and standard tmux routing, headless bypass and unmanaged-file protection.'
+
+# Restore managed wrapper for terminalMux routing matrix (tmux / auto / rex).
+ln -sf ../package/dist/bundle/cli.js "$PI_TEST_ENTRY"
+bash "$fixture/pi/install-command.sh" "$PI_TEST_ENTRY"
+export PI_TEST_REX_LOG="$test_dir/rex-calls"
+cat > "$test_dir/bin/rex" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PI_TEST_REX_LOG"
+if [[ -n "${PI_TEST_REX_SLEEP:-}" ]]; then sleep "$PI_TEST_REX_SLEEP"; fi
+if [[ "${PI_TEST_REX_EXIT:-0}" != 0 ]]; then exit "$PI_TEST_REX_EXIT"; fi
+if [[ -n "${PI_TEST_REX_OUT:-}" ]]; then printf '%s\n' "$PI_TEST_REX_OUT"; exit 0; fi
+printf '{"child":{"pid":%s}}\n' "${PI_TEST_REX_PID:-$PPID}"
+EOF
+chmod +x "$test_dir/bin/rex"
+
+valid_block='block:11111111-2222-3333-4444-555555555555'
+mkdir -p "$HOME/.pi/agent"
+sleep 30 &
+foreign_pid=$!
+trap 'kill "$foreign_pid" 2>/dev/null || true; wait "$foreign_pid" 2>/dev/null || true; rm -rf -- "$test_dir"' EXIT
+
+write_mux_setting() {
+  if [[ "$1" == absent ]]; then
+    rm -f "$HOME/.pi/agent/settings.json"
+  else
+    printf '{"terminalMux":%s}\n' "$1" > "$HOME/.pi/agent/settings.json"
+  fi
+}
+
+# 1. tmux (or absent) + live owned REX_BLOCK -> tmux as today, zero rex calls.
+for val in absent '"tmux"'; do
+  write_mux_setting "$val"
+  : > "$PI_TEST_REX_LOG"
+  : > "$PI_TEST_TERM_SETUP_LOG"
+  run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ TERM_PROGRAM=iTerm.app pi 'tmux-mode'"
+  grep -qx tmux "$PI_TEST_LOG" || fail "terminalMux=$val did not use tmux"
+  [[ ! -s "$PI_TEST_REX_LOG" ]] || fail "terminalMux=$val invoked rex"
+  grep -qx 'tmux/setup.sh' "$PI_TEST_TERM_SETUP_LOG" || fail "terminalMux=$val skipped terminal setup"
+done
+
+# 2. auto + verified owned REX_BLOCK -> direct CLI exec, skips tmux & terminal setup even if TERM_PROGRAM=iTerm.app.
+write_mux_setting '"auto"'
+: > "$PI_TEST_REX_LOG"
+: > "$PI_TEST_TERM_SETUP_LOG"
+run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ TERM_PROGRAM=iTerm.app pi 'auto-rex'"
+grep -qx cli "$PI_TEST_LOG" || fail 'auto + owned Rex block did not exec CLI directly'
+grep -Fxq 'auto-rex' "$PI_TEST_LOG" || fail 'auto + owned Rex block lost arguments'
+[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'auto + owned Rex block ran tmux/iTerm2 setup'
+grep -q -- '--autostart=false' "$PI_TEST_REX_LOG" || fail 'rex verification omitted --autostart=false'
+
+# 3. auto + unowned/missing/failed/foreign/TMUX -> falls back to tmux cleanly.
+for case_env in \
+  '' \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_EXIT=3" \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_EXIT=4" \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_PID=$foreign_pid" \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_OUT='not-json'" \
+  "REX_BLOCK='not-a-uuid' PI_TEST_REX_PID=\$\$"; do
+  : > "$PI_TEST_TERM_SETUP_LOG"
+  run_tty "$case_env TERM_PROGRAM=Apple_Terminal pi 'auto-fallback'"
+  grep -qx tmux "$PI_TEST_LOG" || fail "auto fallback failed for: $case_env"
+  grep -qx 'tmux/setup.sh' "$PI_TEST_TERM_SETUP_LOG" || fail "auto fallback skipped terminal setup for: $case_env"
+done
+: > "$PI_TEST_REX_LOG"
+run_tty "TMUX=fixture REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ pi 'auto-in-tmux'"
+grep -qx cli "$PI_TEST_LOG" || fail 'auto inside TMUX did not exec CLI directly'
+[[ ! -s "$PI_TEST_REX_LOG" ]] || fail 'auto inside TMUX probed rex'
+
+# 4. rex + owned block -> direct CLI exec, skips terminal setup.
+write_mux_setting '"rex"'
+: > "$PI_TEST_TERM_SETUP_LOG"
+run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ pi 'rex-owned'"
+grep -qx cli "$PI_TEST_LOG" || fail 'rex + owned block did not exec CLI directly'
+[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'rex + owned block ran tmux/iTerm2 setup'
+
+# 5. rex outside verified block or inside TMUX -> fail-closed exit 1 with hint, zero tmux/CLI launch.
+for case_env in \
+  '' \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_EXIT=3" \
+  "REX_BLOCK='$valid_block' PI_TEST_REX_PID=$foreign_pid" \
+  "TMUX=fixture REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$"; do
+  : > "$PI_TEST_LOG"
+  : > "$PI_TEST_TERM_SETUP_LOG"
+  if run_tty "$case_env pi 'rex-refuse' 2>'$test_dir/refuse.out'"; then
+    fail "rex unexpectedly succeeded for: $case_env"
+  fi
+  [[ ! -s "$PI_TEST_LOG" ]] || fail "rex launched CLI or tmux after refusal for: $case_env"
+  [[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail "rex ran terminal setup on refusal for: $case_env"
+  grep -qi 'Rex' "$test_dir/refuse.out" || fail "rex refusal omitted actionable hint for: $case_env"
+done
+
+# 5b. rex with no Rex CLI anywhere names the missing CLI, not only the block.
+mkdir -p "$test_dir/jqbin"
+ln -s "$(command -v jq)" "$test_dir/jqbin/jq"
+if (
+  PATH="$test_dir/jqbin:/usr/bin:/bin"
+  source "$fixture/pi/terminal-mux.sh"
+  REX_BLOCK="$valid_block" pi_resolve_terminal_mux "$HOME/.pi/agent/settings.json"
+) 2>"$test_dir/missing.out"; then
+  fail 'rex without a Rex CLI unexpectedly resolved'
+fi
+grep -q 'Rex CLI not found' "$test_dir/missing.out" || fail 'rex without a Rex CLI omitted the missing-CLI hint'
+
+# 6. Headless / --mode rpc --t3 / non-TTY under rex -> zero rex calls, CLI exec'd directly.
+for args in '-p prompt' '--mode rpc --t3' '--help' '--version' '--list-models'; do
+  : > "$PI_TEST_REX_LOG"
+  run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ pi $args"
+  grep -qx cli "$PI_TEST_LOG" || fail "rex broke headless args: $args"
+  [[ ! -s "$PI_TEST_REX_LOG" ]] || fail "rex probed during headless args: $args"
+done
+: > "$PI_TEST_REX_LOG"
+REX_BLOCK="$valid_block" pi 'non-tty' </dev/null
+grep -qx cli "$PI_TEST_LOG" || fail 'rex broke non-TTY launch'
+[[ ! -s "$PI_TEST_REX_LOG" ]] || fail 'rex probed on non-TTY launch'
+
+# 7. Invalid terminalMux value interactive -> exit 1 naming allowed values.
+write_mux_setting '"Rex"'
+: > "$PI_TEST_LOG"
+if run_tty "pi 'bad-mux' 2>'$test_dir/bad.out'"; then
+  fail 'Invalid terminalMux unexpectedly succeeded'
+fi
+[[ ! -s "$PI_TEST_LOG" ]] || fail 'Invalid terminalMux launched CLI or tmux'
+grep -q 'tmux' "$test_dir/bad.out" && grep -q 'rex' "$test_dir/bad.out" && grep -q 'auto' "$test_dir/bad.out" \
+  || fail 'Invalid terminalMux error omitted allowed values'
+
+printf '%s\n' 'PASS: executable wrapper, idempotence, CLI resolution, arguments/cwd, exit status, update repair, real TTY iTerm2/native and standard tmux/Rex routing, headless bypass and unmanaged-file protection.'

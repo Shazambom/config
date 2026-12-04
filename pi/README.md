@@ -14,8 +14,14 @@ Existing receipts are never overwritten. An interrupted receipt means completion
 was not observed, not that work stopped or is safe to repeat. See
 [delivery lessons](../docs/lessons/pi-delivery.md) and `bash pi/test-delivery.sh`.
 
-Interactive launches automatically use tmux so subagents can open their own panes.
-Existing sessions outside tmux must exit and resume through `pi` to use this routing.
+Interactive launches route through `terminalMux` in `pi/agent/settings.json` (`"tmux"`, `"rex"`, or `"auto"`):
+- `"tmux"` uses tmux (iTerm2 `-CC` integration in iTerm2, standard tmux elsewhere) and makes zero Rex calls.
+- `"auto"` uses native Rex directly when launched inside a verified owned Rex block (outside tmux) and skips tmux/iTerm2 setup; otherwise falls back to tmux.
+- `"rex"` runs directly inside a verified owned Rex block, skips tmux install and tmux/iTerm2 setup, and fails closed with a hint outside Rex.
+An agent directory whose `settings.json` has no `terminalMux` key (a role-local `.pi/agent`) inherits the value from the managed default `${CONFIG_PI_HOME:-~/.pi}/agent/settings.json`; an explicit key is final.
+Rex suites run against a private Rex server: `bash pi/test-rex-subagents.sh`, `bash pi/test-rex-lifecycle.sh` and `bash pi/test-rex-e2e.sh`. See [Rex lessons](../docs/lessons/pi-rex-mux.md).
+Existing sessions outside a supported multiplexer must exit and resume through `pi` to use this routing.
+Headless (`-p`/`--print`), `--mode rpc`, `--t3`, and non-TTY launches bypass terminal multiplexers unchanged.
 The reported resize lag remains unresolved.
 
 Pi defaults to native `fullscreen` rendering, which upstream labels experimental.

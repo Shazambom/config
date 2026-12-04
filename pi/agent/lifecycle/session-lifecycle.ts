@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, InputEvent } from '@earendil-works
 import { fork, execFile, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -51,6 +51,22 @@ async function release(state: State) {
 }
 
 const exec = promisify(execFile);
+
+function rexMuxConfigured(agentDir: string): boolean {
+  // An explicit terminalMux (including null or invalid values) is final. An
+  // agent directory without one defers to the managed default directory that
+  // pi.sh launches with, so an isolated CONFIG_PI_HOME never reads the host home.
+  const readMux = (dir: string) => {
+    try {
+      const raw = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+      if (!raw || typeof raw !== 'object' || !Object.hasOwn(raw, 'terminalMux')) return undefined;
+      const val = raw.terminalMux;
+      return val === 'tmux' || val === 'rex' || val === 'auto' ? val : 'tmux';
+    } catch { return undefined; }
+  };
+  const defaultDir = join(process.env.CONFIG_PI_HOME || join(homedir(), '.pi'), 'agent');
+  return (readMux(agentDir) ?? readMux(defaultDir) ?? 'tmux') !== 'tmux';
+}
 
 export default function sessionLifecycle(pi: ExtensionAPI) {
   // Transient launch association, inherited unchanged by nested workers.
@@ -132,7 +148,7 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
       name: ['Error', 'TypeError', 'RangeError'].includes(error.name) ? error.name : 'Error',
       // Preserve only our source location, never raw stack text or function names.
       stack: String(error.stack ?? '').split('\n').flatMap((line: string) => {
-        const frame = line.match(/\/(session-lifecycle\.ts|supervisor\.mjs|lease\.mjs):(\d+):(\d+)\)?$/);
+        const frame = line.match(/\/(session-lifecycle\.ts|supervisor\.mjs|lease\.mjs|rex\.mjs):(\d+):(\d+)\)?$/);
         return frame ? [`${frame[1]}:${frame[2]}:${frame[3]}`] : [];
       }),
       sqlite: Number.isInteger(error.sqlite) ? error.sqlite : undefined,
@@ -207,7 +223,8 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
     state.onMessage = async message => {
       if (message.type === 'terminal-monitor' && (state.mode === 'owned' || (state.mode === 'pending' && state.awaitingFresh)) &&
         message.sessionFile === state.canonicalFile && message.generation === state.generation && typeof message.available === 'boolean') {
-        const code = ['TMUX_QUERY_TIMEOUT', 'TMUX_QUERY_FAILED', 'TMUX_CLIENT_COUNT_INVALID'].includes(message.code) ? message.code : 'TMUX_QUERY_FAILED';
+        const allowedCodes = ['TMUX_QUERY_TIMEOUT', 'TMUX_QUERY_FAILED', 'TMUX_CLIENT_COUNT_INVALID', 'REX_QUERY_TIMEOUT', 'REX_QUERY_FAILED', 'REX_CLIENT_LIST_INVALID'];
+        const code = allowedCodes.includes(message.code) ? message.code : 'TMUX_QUERY_FAILED';
         state.terminalWarning = message.available ? undefined : `Terminal monitoring unavailable (${code}). Writer lease retained; retrying automatically.`;
         terminalStatus(ctx, message.available);
       }
@@ -250,6 +267,17 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
       }
       // Keep support-module failures inside the established diagnostic path.
       const { ownerRequest } = await import('../lifecycle/owner-client.mjs');
+      // Hoist verified terminal identity before claim() so takeover retries and
+      // conflict navigation reuse it; tmux/--t3 sessions never import rex.mjs.
+      // Persisted managed workers also record Rex location metadata while
+      // supervisor.mjs skips client-detach monitoring when owningRoot is set.
+      let terminal: any;
+      if (process.env.TMUX && process.env.TMUX_PANE) {
+        terminal = { socket: process.env.TMUX.split(',')[0], pane: process.env.TMUX_PANE };
+      } else if (ctx.mode === 'tui' && file && process.env.REX_BLOCK && rexMuxConfigured(agentDir)) {
+        const { resolveRexTerminal } = await import('../lifecycle/rex.mjs');
+        terminal = await resolveRexTerminal();
+      }
       let unownedHelper: ChildProcess | undefined;
       async function claim(): Promise<any> {
         const owningRoot = workerOwner === undefined ? undefined : JSON.parse(workerOwner);
@@ -273,7 +301,7 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
           child.once('message', message); child.once('error', error); child.once('exit', exit);
           child.send({ type: 'claim', file, pid: process.pid,
             owningRoot,
-            terminal: process.env.TMUX && process.env.TMUX_PANE ? { socket: process.env.TMUX.split(',')[0], pane: process.env.TMUX_PANE } : undefined,
+            terminal,
           }, problem => { if (problem) finish(problem); });
         });
         if (result.type === 'conflict') unownedHelper = child;
@@ -300,23 +328,37 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
         state.mode = 'conflict';
         if (!ctx.hasUI) { await release(state); state.mode = 'stopping'; ctx.shutdown(); return; }
         const location = result.owner?.location;
-        const where = location ? `tmux ${location.socket} pane ${location.pane}` : 'location unavailable';
+        const where = location?.mux === 'rex'
+          ? `Rex block ${location.block}`
+          : location?.socket && location?.pane
+            ? `tmux ${location.socket} pane ${location.pane}`
+            : 'location unavailable';
         const choice = await ctx.ui.select(`Session already owned (${where})`, ['Continue here', 'Go to existing session', 'Cancel']);
         if (!choice || choice === 'Cancel') { state.mode = 'stopping'; await release(state); ctx.shutdown(); return; }
         try {
           if (choice === 'Go to existing session') {
             // Unsupported navigation is deliberately not a reason to exit.
-            if (!location || !process.env.TMUX || process.env.TMUX.split(',')[0] !== location.socket || !process.env.TMUX_PANE) throw new Error('Unsupported terminal navigation');
+            const isRexTarget = location?.mux === 'rex';
+            if (isRexTarget) {
+              if (terminal?.mux !== 'rex' || !terminal.block) throw Object.assign(new Error(), { code: 'REX_NAVIGATION_UNSUPPORTED' });
+            } else if (!location?.socket || !location?.pane || terminal?.socket !== location.socket || !terminal?.pane) {
+              throw new Error('Unsupported terminal navigation');
+            }
             await ownerRequest(result.owner, result.sessionFile, 'probe', 1000);
-            const tmux = async (...args: string[]) => (await exec('tmux', ['-S', location.socket, ...args], { timeout: 1000 })).stdout.trim();
-            const format = '#{client_name}\t#{pane_id}\t#{client_control_mode}';
-            const rows = (await tmux('list-clients', '-F', format)).split('\n');
-            const clients = rows.map(row => row.split('\t')).filter(row => row[1] === process.env.TMUX_PANE);
-            if (clients.length !== 1) throw new Error('Exact originating client unavailable');
-            if (clients[0][2] !== '0') throw Object.assign(new Error(), { code: 'NAVIGATION_UNSUPPORTED' });
-            await tmux('switch-client', '-c', clients[0][0], '-t', location.pane);
-            const observed = (await tmux('list-clients', '-F', format)).split('\n');
-            if (!observed.includes(`${clients[0][0]}\t${location.pane}\t0`)) throw new Error('Target pane not observed in an ordinary client');
+            if (isRexTarget) {
+              const { focusRexOwner } = await import('../lifecycle/rex.mjs');
+              await focusRexOwner(terminal.block, location.block, 1000);
+            } else {
+              const tmux = async (...args: string[]) => (await exec('tmux', ['-S', location.socket, ...args], { timeout: 1000 })).stdout.trim();
+              const format = '#{client_name}\t#{pane_id}\t#{client_control_mode}';
+              const rows = (await tmux('list-clients', '-F', format)).split('\n');
+              const clients = rows.map(row => row.split('\t')).filter(row => row[1] === terminal.pane);
+              if (clients.length !== 1) throw new Error('Exact originating client unavailable');
+              if (clients[0][2] !== '0') throw Object.assign(new Error(), { code: 'NAVIGATION_UNSUPPORTED' });
+              await tmux('switch-client', '-c', clients[0][0], '-t', location.pane);
+              const observed = (await tmux('list-clients', '-F', format)).split('\n');
+              if (!observed.includes(`${clients[0][0]}\t${location.pane}\t0`)) throw new Error('Target pane not observed in an ordinary client');
+            }
             await ownerRequest(result.owner, result.sessionFile, 'probe', 1000);
             state.mode = 'stopping'; await release(state); ctx.shutdown(); return;
           }
@@ -337,7 +379,9 @@ export default function sessionLifecycle(pi: ExtensionAPI) {
         } catch (error: any) {
           ctx.ui.notify(error.code === 'NAVIGATION_UNSUPPORTED'
             ? `Control-mode/native GUI focus is unsupported (${where}). Choose Cancel or visit that location manually; this session remains blocked.`
-            : `Cannot verify or reach the existing owner (${where}). Keep this session blocked; inspect that location or quit. No recorded PID was signalled.`, 'warning');
+            : error.code === 'REX_NAVIGATION_UNSUPPORTED'
+              ? `Rex cannot switch there (${where}). Choose Cancel or go there manually; this session remains blocked.`
+              : `Cannot verify or reach the existing owner (${where}). Keep this session blocked; inspect that location or quit. No recorded PID was signalled.`, 'warning');
           if (result.type !== 'conflict') { await release(state); state.mode = 'stopping'; ctx.shutdown(); return; }
         }
       }

@@ -31,7 +31,7 @@ jq -n --arg url "$PI_TEST_URL" '{providers: {
     models: [{id: "smoke", contextWindow: 128000, maxTokens: 1024}]
   }
 }}' > "$PI_CODING_AGENT_DIR/models.json"
-jq '.defaultProvider = "smoke" | .defaultModel = "smoke" | .defaultThinkingLevel = "off" | .retry.enabled = false | .defaultProjectTrust = "yes"' \
+jq '.terminalMux = "tmux" | .defaultProvider = "smoke" | .defaultModel = "smoke" | .defaultThinkingLevel = "off" | .retry.enabled = false | .defaultProjectTrust = "yes"' \
   "$PI_CODING_AGENT_DIR/settings.json" > "$test_dir/settings.json"
 mv "$test_dir/settings.json" "$PI_CODING_AGENT_DIR/settings.json"
 tmux_socket="$test_dir/tmux.sock"

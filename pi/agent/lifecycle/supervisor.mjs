@@ -62,41 +62,50 @@ async function listenOwner(pid, started) {
   return endpoint.address().port;
 }
 async function monitor(pid, terminal, started) {
+  const isRex = terminal?.mux === 'rex';
   const tmux = async (...args) => (await exec('tmux', ['-S', terminal.socket, ...args], { timeout: TERMINAL_QUERY_TIMEOUT_MS })).stdout.trim().split('\n');
   let failures = 0;
   const report = (available, code) => send({ type: 'terminal-monitor', available, code,
     sessionFile: lease.sessionFile, generation: lease.generation });
   try {
+    const rexModule = isRex ? await import('./rex.mjs') : undefined;
+    const pollMs = isRex ? rexModule.REX_POLL_MS : TERMINAL_POLL_MS;
     while (!closing) {
       // Query uncertainty is not ownership loss or proof of terminal detachment.
-      let counts;
+      let attached;
       try {
-        const panes = await tmux('list-panes', '-a', '-F', '#{pane_id}\t#{session_attached}');
-        counts = panes.flatMap(row => {
-          const [pane, count, ...extra] = row.split('\t');
-          if (!/^%\d+$/.test(pane) || !/^\d+$/.test(count ?? '') || !Number.isSafeInteger(Number(count)) || extra.length) {
-            throw Object.assign(new Error(), { code: 'TMUX_CLIENT_COUNT_INVALID' });
-          }
-          return pane === terminal.pane ? [Number(count)] : [];
-        });
+        if (isRex) {
+          attached = await rexModule.appClientAttached(terminal.block, TERMINAL_QUERY_TIMEOUT_MS);
+        } else {
+          const panes = await tmux('list-panes', '-a', '-F', '#{pane_id}\t#{session_attached}');
+          const counts = panes.flatMap(row => {
+            const [pane, count, ...extra] = row.split('\t');
+            if (!/^%\d+$/.test(pane) || !/^\d+$/.test(count ?? '') || !Number.isSafeInteger(Number(count)) || extra.length) {
+              throw Object.assign(new Error(), { code: 'TMUX_CLIENT_COUNT_INVALID' });
+            }
+            return pane === terminal.pane ? [Number(count)] : [];
+          });
+          attached = counts.some(count => count > 0);
+        }
       } catch (error) {
         if (closing) return;
         lease.assertOwned();
-        const timedOut = error.code == null && error.killed === true && error.signal === 'SIGTERM';
-        const code = error.code === 'TMUX_CLIENT_COUNT_INVALID' ? error.code : timedOut ? 'TMUX_QUERY_TIMEOUT' : 'TMUX_QUERY_FAILED';
+        const code = isRex
+          ? (rexModule.REX_MONITOR_CODES.includes(error.code) ? error.code : 'REX_QUERY_FAILED')
+          : (error.code === 'TMUX_CLIENT_COUNT_INVALID' ? error.code : (error.code == null && error.killed === true && error.signal === 'SIGTERM') ? 'TMUX_QUERY_TIMEOUT' : 'TMUX_QUERY_FAILED');
         if (++failures === TERMINAL_WARNING_AFTER) report(false, code);
-        await pause(failures >= TERMINAL_WARNING_AFTER ? TERMINAL_RETRY_MS : TERMINAL_POLL_MS);
+        await pause(failures >= TERMINAL_WARNING_AFTER ? TERMINAL_RETRY_MS : pollMs);
         continue;
       }
       if (closing) return;
       lease.assertOwned();
       if (failures >= TERMINAL_WARNING_AFTER) report(true);
       failures = 0;
-      if (!counts.some(count => count > 0)) {
+      if (!attached) {
         await stopRoot(pid, started, 'last relevant terminal client detached');
         return;
       }
-      await pause(TERMINAL_POLL_MS);
+      await pause(pollMs);
     }
   } catch (error) { if (!closing) failure(error); }
 }

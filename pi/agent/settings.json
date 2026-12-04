@@ -1,4 +1,5 @@
 {
+  "terminalMux": "tmux",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6-astra",
   "defaultThinkingLevel": "medium",

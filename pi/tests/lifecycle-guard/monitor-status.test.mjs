@@ -14,6 +14,11 @@ test('terminal outage preserves admission, survives reload, and clears automatic
   const previousOwner = process.env.PI_LIFECYCLE_OWNER;
   process.env.PI_CODING_AGENT_DIR = directory;
   delete process.env.PI_LIFECYCLE_OWNER;
+  delete process.env.TMUX;
+  delete process.env.TMUX_PANE;
+  delete process.env.REX_BLOCK;
+  delete process.env.REX_SERVER;
+  delete process.env.REX_BIN_DIR;
   const key = Symbol.for('portable-pi.session-lifecycle');
   const handlers = {}, widgets = new Map(), statuses = new Map(), prompts = [];
   const events = createEventBus();

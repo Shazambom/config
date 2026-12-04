@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+install_tmux=1
+if [[ $# == 1 && "$1" == --no-tmux ]]; then
+  install_tmux=0
+elif [[ $# != 0 ]]; then
+  echo 'Usage: system-tools.sh [--no-tmux]' >&2
+  exit 2
+fi
 
 as_root() {
   if [[ "$(id -u)" == 0 ]]; then "$@"; else sudo "$@"; fi
 }
 
-if ! command -v tmux >/dev/null 2>&1; then
+if (( install_tmux == 1 )) && ! command -v tmux >/dev/null 2>&1; then
   case "$(uname -s)" in
     Darwin)
       command -v brew >/dev/null 2>&1 || {

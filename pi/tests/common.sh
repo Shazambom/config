@@ -33,6 +33,9 @@ trap 'exit 143' TERM
 export CONFIG_PI_NO_PROMPT=1
 export CONFIG_PI_HOME="$test_dir/state"
 export HOME="$test_dir/home"
+for _pi_var in $(compgen -e); do
+  case "$_pi_var" in TMUX*|REX_*) unset "$_pi_var" ;; esac
+done
 mkdir -p "$HOME" "$CONFIG_PI_HOME/agent" "$test_dir/project"
 cd "$test_dir/project"
 "$repo/init.sh" --pi

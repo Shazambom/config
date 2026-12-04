@@ -74,6 +74,7 @@ jq -e --slurpfile source "$repo/pi/agent/settings.json" '
 assert_managed_settings() {
   jq -e --slurpfile source "$1" '
     def managed: {
+      terminalMux: (.terminalMux // "tmux"),
       memory: (.["observational-memory"] | {enabled, models}),
       defaultTools, codemode,
       nativeMcp: [.extensions[]? | select(test("^[+-]?builtin:mcp$"))],
@@ -84,7 +85,8 @@ assert_managed_settings() {
     managed == ($source[0] | managed)
   ' "$2" >/dev/null
 }
-assert_managed_settings "$repo/pi/agent/settings.json" "$agent/settings.json" || fail 'Managed OM/tools/codemode/native MCP settings differ from source'
+assert_managed_settings "$repo/pi/agent/settings.json" "$agent/settings.json" || fail 'Managed OM/tools/codemode/native MCP/terminalMux settings differ from source'
+jq -e '.terminalMux == "tmux" or .terminalMux == "rex" or .terminalMux == "auto"' "$agent/settings.json" >/dev/null || fail 'terminalMux missing or invalid in deployed settings'
 # Exercise both policy states without editing source or deployed real settings.
 for enabled in true false; do
   jq --argjson enabled "$enabled" '
@@ -176,4 +178,32 @@ jq -e '.packages | length > 0' "$HOME/.pi/agent/settings.json" >/dev/null || fai
 source "$repo/pi/command-path.sh"
 pi_is_launcher "$test_dir/bin/pi" || fail 'Plain pi launcher not installed'
 [[ "$(pi_real_command "$test_dir/bin/pi")" == "$(cd "$test_dir/bin" && pwd -P)/pi-cli" ]] || fail 'Global CLI target changed'
+# Verify setup rejects invalid terminalMux and passes --no-tmux to system-tools.sh only for rex.
+mux_repo="$test_dir/mux-repo"
+mkdir -p "$mux_repo/pi/agent" "$mux_repo/claude"
+cp "$repo/pi/setup.sh" "$mux_repo/pi/setup.sh"
+[[ ! -f "$repo/pi/terminal-mux.sh" ]] || cp "$repo/pi/terminal-mux.sh" "$mux_repo/pi/terminal-mux.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$mux_repo/claude/setup.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > %q\nexit 88\n' "$test_dir/sys-tools.args" > "$mux_repo/pi/system-tools.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$mux_repo/pi/upstream.sh"
+mkdir -p "$mux_repo/pi/node_modules/.bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$mux_repo/pi/node_modules/.bin/pi"
+cp "$repo/pi/package-lock.json" "$mux_repo/pi/package-lock.json"
+cp "$repo/pi/package-lock.json" "$mux_repo/pi/node_modules/.portable-lock.json"
+chmod +x "$mux_repo/claude/setup.sh" "$mux_repo/pi/system-tools.sh" "$mux_repo/pi/upstream.sh" "$mux_repo/pi/node_modules/.bin/pi"
+printf '{"terminalMux":"invalid"}\n' > "$mux_repo/pi/agent/settings.json"
+rm -f "$test_dir/sys-tools.args"
+if bash "$mux_repo/pi/setup.sh" >"$test_dir/bad-mux.log" 2>&1; then
+  fail 'setup.sh accepted invalid terminalMux'
+fi
+[[ ! -e "$test_dir/sys-tools.args" ]] || fail 'setup.sh invoked system-tools.sh before rejecting invalid terminalMux'
+grep -q 'tmux' "$test_dir/bad-mux.log" && grep -q 'rex' "$test_dir/bad-mux.log" && grep -q 'auto' "$test_dir/bad-mux.log" \
+  || fail 'setup.sh invalid terminalMux diagnostic omitted allowed values'
+printf '{"terminalMux":"rex"}\n' > "$mux_repo/pi/agent/settings.json"
+bash "$mux_repo/pi/setup.sh" >/dev/null 2>&1 || true
+[[ "$(< "$test_dir/sys-tools.args")" == '--no-tmux' ]] || fail 'setup.sh did not pass --no-tmux for terminalMux=rex'
+printf '{"terminalMux":"auto"}\n' > "$mux_repo/pi/agent/settings.json"
+bash "$mux_repo/pi/setup.sh" >/dev/null 2>&1 || true
+[[ -z "$(< "$test_dir/sys-tools.args")" ]] || fail 'setup.sh unexpectedly passed --no-tmux for terminalMux=auto'
+
 printf '%s\n' 'PASS: deployment validation, private-state preservation, standard config and executable launcher installation.'

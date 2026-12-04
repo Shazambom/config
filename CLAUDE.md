@@ -158,6 +158,9 @@ Feature index:
 - [Pi session lifecycle](docs/lessons/pi-session-lifecycle.md): saved-session
   ownership, terminal loss, worker shutdown, startup replay, failure handling,
   and isolated deployment verification.
+- [Pi Rex multiplexer](docs/lessons/pi-rex-mux.md): `terminalMux` resolution,
+  block ownership proof, child-block environment, async polling, lab isolation
+  and menu-level conflict tests.
 - [Antigravity / Neon setup](docs/lessons/antigravity-setup.md): T3 Code
   `GEMINI_HOME` isolation, real-file skill copies, private MCP import,
   command-to-skill conversion, and native CLI validation.

@@ -16,8 +16,14 @@ if [[ ! -x "$repo/pi/node_modules/.bin/pi" ]] || ! cmp -s "$repo/pi/package-lock
   npm ci --prefix "$repo/pi" --ignore-scripts --no-audit --no-fund >&2
   cp "$repo/pi/package-lock.json" "$repo/pi/node_modules/.portable-lock.json"
 fi
+source "$repo/pi/terminal-mux.sh"
+terminal_mux="$(pi_terminal_mux_setting "$repo/pi/agent/settings.json")"
 bash "$repo/pi/upstream.sh"
-bash "$repo/pi/system-tools.sh"
+if [[ "$terminal_mux" == rex ]]; then
+  bash "$repo/pi/system-tools.sh" --no-tmux
+else
+  bash "$repo/pi/system-tools.sh"
+fi
 # Bootstrap global Pi only when absent; existing installs update independently.
 if [[ -n "${CONFIG_PI_GLOBAL_PREFIX:-}" && "${CONFIG_PI_INSTALL_GLOBAL:-0}" == 1 ]]; then
   npm install --global --prefix "$CONFIG_PI_GLOBAL_PREFIX" --no-audit --no-fund \

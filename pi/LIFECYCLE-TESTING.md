@@ -118,6 +118,9 @@ not automatic product passes or failures.
 | Runtime is busy, hung or ignores TERM | External enforcement remains effective; escalation is bounded and identity-checked. |
 | Reopen after abandonment | Old work stops and exit is confirmed, then history is freshly reloaded before replacement work begins; an earlier startup read is permitted. |
 | Reopen while another owner is attached | Clear ownership choice or access to the existing terminal; no silent destructive takeover. |
+| Rex final `kind: "app"` client detaches or drops (`lost`) | Root Pi and workers stop within 5 s; saved history remains readable; CLI-only or other-session clients do not keep the root alive. |
+| Rex server paused (`SIGSTOP`) or query malformed (`clients: null`) | Generation-fenced `REX_*` warning after 3 failures, lease retained, automatic recovery on valid reply; never stops root. |
+| Rex conflict navigation (same-session vs cross-session) | Same-session `rex focus` verified by `session inspect` exits contender; cross-session refuses safely and keeps contender blocked. |
 | Concurrent guarded opens or child resumes | Startup checks resolve to one continuing writer, except explicitly reported unprotected failure mode. |
 | Path aliases | Equivalent references cannot bypass ownership. |
 | Delayed old shutdown/retirement/cleanup | Replacement runtime, membership and unrelated pane work remain intact. |

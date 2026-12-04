@@ -11,6 +11,9 @@ import { execFileSync } from 'node:child_process';
 // Unit runtime must never inspect the operator's terminal.
 delete process.env.TMUX;
 delete process.env.TMUX_PANE;
+delete process.env.REX_BLOCK;
+delete process.env.REX_SERVER;
+delete process.env.REX_BIN_DIR;
 
 const jiti = createJiti(import.meta.url);
 const extension = new URL('../../agent/lifecycle/session-lifecycle.ts', import.meta.url);

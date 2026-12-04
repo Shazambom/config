@@ -7,7 +7,7 @@ private test, pass `--extension pi/agent/lifecycle/session-lifecycle.ts` to Pi.
 
 Keep configuration changes in the repository and deploy through `./init.sh --pi`,
 not by editing deployed settings. Deployment must include the complete lifecycle
-support directory, including `lease.mjs`, `supervisor.mjs` and `owner-client.mjs`.
+support directory, including `lease.mjs`, `supervisor.mjs`, `owner-client.mjs` and `rex.mjs`.
 The entrypoint is outside extension auto-discovery; the settings entry or an
 explicit extension argument controls loading. Supported ownership, worker and
 terminal boundaries are described below.
@@ -105,13 +105,22 @@ holder apply throughout, including automatic verified-dead-owner recovery.
   a bounded interval using the same verified-unowned contender helper. A failed
   or uncertain handshake cannot authorize helper reuse. Unknown or unreachable ownership stays blocked. The guard
   does not park `before_agent_start` on an indefinitely awaited promise.
-- Go supports an unambiguous ordinary terminal client on the same tmux server.
-  Control-mode clients are unsupported: tmux pane selection does not prove native
-  GUI focus. The contender retains its blocked choice and reports the location.
+- Go supports an unambiguous ordinary terminal client on the same tmux server,
+  or a verified Rex block in the same Rex session (via `rex focus` + `session inspect`
+  read-back). Control-mode tmux clients and cross-session Rex targets are unsupported:
+  the contender retains its blocked choice and reports the location.
   For ordinary clients, it
-  probes the exact owner before navigation and again after observing that exact
-  client on the owner pane. Only then does the contender exit. Unsupported or
+  probes the exact owner before navigation and again after observing focus on the
+  owner surface. Only then does the contender exit. Unsupported or
   failed navigation reports the location and retains the choice.
+- Owner metadata stores untagged `{ socket, pane }` for tmux and tagged
+  `{ mux: "rex", block }` for verified Rex blocks. Rex supervision polls
+  `rex client ls -s <block> --json` every 1000 ms, counting only connected
+  `kind: "app"` clients (`connection_state !== "lost"`), confirming block absence
+  only via structured `target.resolve` `not_found`, and degrading query errors or
+  invalid schemas to generation-fenced `REX_*` warnings without stopping the root.
+  Managed workers record their own block so a conflict can name and reach it;
+  only roots are monitored for client detach.
 - Reopening any previously owned file, including after clean release, retains
   pending admission after lock acquisition. A clean release does not prove the
   contender loaded history after the previous owner's final write. A queued registered command reloads the same saved file using

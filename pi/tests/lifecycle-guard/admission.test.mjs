@@ -9,6 +9,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 
 delete process.env.TMUX; delete process.env.TMUX_PANE;
+delete process.env.REX_BLOCK; delete process.env.REX_SERVER; delete process.env.REX_BIN_DIR;
 const jiti = createJiti(import.meta.url);
 const guard = (await jiti.import(new URL('../../agent/lifecycle/session-lifecycle.ts', import.meta.url).href)).default;
 const { default: consumer, queryAdmission, canWrite } = await jiti.import(new URL('./admission-consumer.ts', import.meta.url).href);

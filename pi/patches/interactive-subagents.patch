@@ -1,4 +1,5 @@
 diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
+index 7e20a0f..31184b0 100644
 --- a/pi-extension/subagents/index.ts
 +++ b/pi-extension/subagents/index.ts
 @@ -1,5 +1,11 @@
@@ -14,15 +15,27 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  import { Type, type Static } from "@sinclair/typebox";
  import { Box, Text, truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
  import { dirname, join, resolve } from "node:path";
-@@ -14,6 +20,7 @@
+@@ -14,8 +20,10 @@ import {
    unlinkSync,
  } from "node:fs";
  import { homedir } from "node:os";
 +import { randomUUID } from "node:crypto";
  import {
    isMuxAvailable,
++  muxName,
    muxSetupHint,
-@@ -105,7 +112,7 @@
+   createSurface,
+   sendCommand,
+@@ -24,7 +32,7 @@ import {
+   closeSurface,
+   shellEscape,
+   readScreen,
+-} from "./tmux.ts";
++} from "./mux.ts";
+ 
+ import {
+   countSessionEntryLines,
+@@ -105,7 +113,7 @@ const SubagentParams = Type.Object({
          "Has no effect on which agent runs — use `agent` for that.",
      }),
    ),
@@ -31,7 +44,16 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    cwd: Type.Optional(
      Type.String({
        description:
-@@ -600,6 +607,8 @@
+@@ -508,7 +516,7 @@ function muxUnavailableResult() {
+     content: [
+       {
+         type: "text" as const,
+-        text: `Subagents require tmux. ${muxSetupHint()}`,
++        text: `Subagents require ${muxName()}. ${muxSetupHint()}`,
+       },
+     ],
+     details: { error: "tmux not available" },
+@@ -600,6 +608,8 @@ interface SubagentResult {
   * State for a launched (but not yet completed) subagent.
   */
  interface RunningSubagent {
@@ -40,7 +62,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    id: string;
    name: string;
    task: string;
-@@ -862,7 +871,12 @@
+@@ -862,7 +872,12 @@ function applySandboxToParts(
    // was intentionally unrestricted (e.g. a fork clone) and is replayed as-is.
    if (loadout.toolAllowlist) {
      parts.push("--no-extensions");
@@ -54,7 +76,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  
      const extPaths = new Set<string>();
      for (const tool of loadout.toolAllowlist.split(",")) {
-@@ -1017,9 +1031,10 @@
+@@ -1017,9 +1032,10 @@ function steerSubagent(
  function handleSubagentSteer(
    params: { name?: string; message?: string },
    send: (surface: string, command: string) => void = sendCommand,
@@ -67,7 +89,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      const err = "`message` is required to steer a running subagent.";
      return { content: [{ type: "text" as const, text: err }], details: { error: err } };
    }
-@@ -1036,8 +1051,20 @@
+@@ -1036,8 +1052,20 @@ function handleSubagentSteer(
    const now = Date.now();
    observeRunningSubagent(running, now);
  
@@ -89,7 +111,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      return {
        content: [{ type: "text" as const, text: steer.error }],
        details: { error: steer.error, id: running.id, name: running.name },
-@@ -1051,10 +1078,9 @@
+@@ -1051,10 +1079,9 @@ function handleSubagentSteer(
      content: [{
        type: "text" as const,
        text:
@@ -102,7 +124,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    };
  }
  
-@@ -1139,6 +1165,7 @@
+@@ -1139,6 +1166,7 @@ export const __test__ = {
    reservedNames,
    steerSubagent,
    handleSubagentSteer,
@@ -110,7 +132,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    resolveResultPresentation,
    resolveResumeLaunchBehavior,
    runningSubagents,
-@@ -1167,14 +1194,16 @@
+@@ -1167,14 +1195,16 @@ function startWidgetRefresh() {
   */
  async function launchSubagent(
    params: typeof SubagentParams.static,
@@ -130,7 +152,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    const effectiveTools = agentDefs?.tools;
    const effectiveSkills = agentDefs?.skills;
    const effectiveThinking = agentDefs?.thinking;
-@@ -1205,6 +1234,7 @@
+@@ -1205,6 +1235,7 @@ async function launchSubagent(
    // For new surfaces, pause briefly so the shell is ready before sending the command.
    const surfacePreCreated = !!options?.surface;
    const surface = options?.surface ?? createSurface(params.name);
@@ -138,7 +160,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    if (!surfacePreCreated) {
      await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
    }
-@@ -1315,7 +1345,8 @@
+@@ -1315,7 +1346,8 @@ async function launchSubagent(
    // ── Pi CLI path ──
  
    // Build pi command
@@ -148,7 +170,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    parts.push("--session", shellEscape(subagentSessionFile));
  
    const subagentDonePath = join(SUBAGENTS_DIR, "subagent-done.ts");
-@@ -1355,9 +1386,12 @@
+@@ -1355,9 +1387,12 @@ async function launchSubagent(
    // Apply model, identity, and the default-deny tool/extension restriction via
    // the shared helper (same code path resume uses — they can't drift).
    applySandboxToParts(parts, loadout, { artifactDir, name: params.name });
@@ -162,7 +184,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  
    if (resolvedAgentDir) {
      envParts.push(`PI_CODING_AGENT_DIR=${shellEscape(resolvedAgentDir)}`);
-@@ -1414,7 +1448,7 @@
+@@ -1414,7 +1449,7 @@ async function launchSubagent(
    const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
  
    const piCommand = cdPrefix + envPrefix + parts.join(" ");
@@ -171,7 +193,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    const launchScriptName = `${(params.name || "subagent")
      .toLowerCase()
      .replace(/[^a-z0-9\s-]/g, "")
-@@ -1422,8 +1456,11 @@
+@@ -1422,8 +1457,11 @@ async function launchSubagent(
      .replace(/-+/g, "-")
      .replace(/^-|-$/g, "") || "subagent"}-${id}.sh`;
    const launchScriptFile = join(artifactDir, "subagent-scripts", launchScriptName);
@@ -183,7 +205,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      scriptPreamble: [
        `# Subagent launch script for ${params.name}`,
        `# Generated: ${new Date().toISOString()}`,
-@@ -1451,6 +1488,14 @@
+@@ -1451,6 +1489,14 @@ async function launchSubagent(
  
    runningSubagents.set(id, running);
    return running;
@@ -198,7 +220,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  }
  
  /**
-@@ -1521,9 +1566,31 @@
+@@ -1521,9 +1567,31 @@ function deliverPendingQuestion(running: RunningSubagent): void {
    );
  }
  
@@ -230,7 +252,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  ): Promise<SubagentResult> {
    const { name, task, surface, startTime, sessionFile } = running;
  
-@@ -1532,12 +1599,15 @@
+@@ -1532,12 +1600,15 @@ async function watchSubagent(
        interval: 1000,
        sessionFile,
        sentinelFile: running.sentinelFile,
@@ -246,7 +268,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      const elapsed = Math.floor((Date.now() - startTime) / 1000);
  
      if (running.cli === "claude") {
-@@ -1570,7 +1640,7 @@
+@@ -1570,7 +1641,7 @@ async function watchSubagent(
          try { unlinkSync(running.sentinelFile + ".transcript"); } catch {}
        }
  
@@ -255,7 +277,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
        runningSubagents.delete(running.id);
  
        return { name, task, summary, exitCode: result.exitCode, elapsed, ...(sessionId ? { claudeSessionId: sessionId } : {}) };
-@@ -1598,7 +1668,7 @@
+@@ -1598,7 +1669,7 @@ async function watchSubagent(
      const stats = existsSync(sessionFile) ? summarizeSessionStats(sessionFile) : null;
      const subagentSessionId = existsSync(sessionFile) ? getSessionId(sessionFile) : null;
  
@@ -264,7 +286,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      runningSubagents.delete(running.id);
  
      return {
-@@ -1614,7 +1684,7 @@
+@@ -1614,7 +1685,7 @@ async function watchSubagent(
      };
    } catch (err: any) {
      try {
@@ -273,7 +295,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
      } catch {}
      runningSubagents.delete(running.id);
  
-@@ -1642,6 +1712,21 @@
+@@ -1642,6 +1713,21 @@ async function watchSubagent(
  
  export default function subagentsExtension(pi: ExtensionAPI) {
    latestPi = pi;
@@ -295,7 +317,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
    // Capture the UI context for widget updates
    pi.on("session_start", (_event, ctx) => {
      latestCtx = ctx;
-@@ -1685,14 +1770,14 @@
+@@ -1685,14 +1771,14 @@ export default function subagentsExtension(pi: ExtensionAPI) {
        name: "subagent",
        label: "Subagent",
        description:
@@ -312,24 +334,23 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
          "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
          "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
-@@ -1756,7 +1841,16 @@
-               error: SUBAGENT_ALLOWLIST ? "agent not in allowlist" : "unknown agent",
-             },
+@@ -1758,6 +1844,15 @@ export default function subagentsExtension(pi: ExtensionAPI) {
            };
-+        }
-+
+         }
+ 
 +        if (t3.enabled()) {
 +          params.model = await preflightModel(ctx, params.model ?? loadAgentDefaults(params.agent)?.model);
 +          return t3.launch(_toolCallId, params, ctx, _signal);
-         }
++        }
 +        const ownership = captureWorkerLaunch();
 +        const parentIncarnation = captureTeamParent(ctx);
 +        const profileModel = loadAgentDefaults(params.agent)?.model;
 +        params.model = await preflightModel(ctx, params.model ?? profileModel);
- 
++
          // Validate prerequisites (need mux + a session file to derive the
          // artifact dir that hosts this session's name registry).
-@@ -1801,7 +1895,7 @@
+         if (!isMuxAvailable()) {
+@@ -1801,7 +1896,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          // from then on uniqueRunningName tracks it via the running map.
          let running;
          try {
@@ -338,7 +359,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          } finally {
            if (reservedName) reservedNames.delete(reservedName);
          }
-@@ -1963,8 +2057,9 @@
+@@ -1963,8 +2058,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          "Project-local agents override global ones with the same name.",
        parameters: Type.Object({}),
  
@@ -350,7 +371,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  
          if (list.length === 0) {
            return {
-@@ -1981,7 +2076,7 @@
+@@ -1981,7 +2077,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          });
  
          return {
@@ -359,7 +380,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
            details: { agents: list },
          };
        },
-@@ -2011,9 +2106,9 @@
+@@ -2011,9 +2107,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
        description:
          "Send a message to a subagent by name. Names are unique within your session and persist after a subagent finishes, " +
          "so the SAME name works whether the subagent is running or finished: if it is still running, your message steers its live session; " +
@@ -371,7 +392,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          "Resuming is a fire-and-forget async call: when the resumed sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
          "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
          "DO NOT fabricate or assume results. After calling, either end your turn or work on other independent tasks.",
-@@ -2022,6 +2117,7 @@
+@@ -2022,6 +2118,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          "`name` and `message` are required. Steering returns immediately; resuming delivers its result later as a steer message. " +
          "Do not poll or fabricate results.",
        parameters: Type.Object({
@@ -379,7 +400,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          name: Type.String({
            description:
              "Exact display name of the subagent. Steers it if it is still running; resumes its session if it has finished.",
-@@ -2049,7 +2145,7 @@
+@@ -2049,7 +2146,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
              theme.fg("success", "✓") +
                " " +
                theme.fg("toolTitle", theme.bold(details.name ?? "subagent")) +
@@ -388,7 +409,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
              0,
              0,
            );
-@@ -2072,6 +2168,7 @@
+@@ -2072,6 +2169,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
        },
  
        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -396,7 +417,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          const requestedName = params.name?.trim();
          if (!requestedName) {
            const err = "Provide the subagent's `name` to steer (if running) or resume (if finished).";
-@@ -2086,7 +2183,8 @@
+@@ -2086,7 +2184,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          // A name that matches a currently-running subagent always steers it.
          const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
          if (runningMatch) {
@@ -406,7 +427,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          }
  
          // ── Resume a finished session by name ──
-@@ -2125,7 +2223,8 @@
+@@ -2125,7 +2224,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          for (const r of runningSubagents.values()) {
            if (resolve(r.sessionFile) === resolve(sessionPath)) {
              const err = `Subagent "${requestedName}" is still running as "${r.name}". Your message will steer it; resending as a steer.`;
@@ -416,7 +437,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
            }
          }
  
-@@ -2142,6 +2241,11 @@
+@@ -2142,6 +2242,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
            return { content: [{ type: "text" as const, text: err }], details: { error: err } };
          }
  
@@ -428,7 +449,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          const resumedSessionId = entry.sessionId ?? getSessionId(sessionPath) ?? requestedName;
  
          // Record entry count before resuming so we can extract new messages.
-@@ -2153,7 +2257,8 @@
+@@ -2153,7 +2258,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
  
          // Build pi resume command
@@ -438,7 +459,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  
          // Load subagent-done extension so the agent can self-terminate if needed
          const subagentDonePath = join(SUBAGENTS_DIR, "subagent-done.ts");
-@@ -2166,6 +2271,10 @@
+@@ -2166,6 +2272,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
  
          // Replay the model, identity, and default-deny tool/extension sandbox.
          applySandboxToParts(parts, loadout, { artifactDir, name });
@@ -449,7 +470,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
  
          let resumeMsgFile: string | undefined;
          if (params.message) {
-@@ -2188,7 +2297,8 @@
+@@ -2188,7 +2298,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          // Build env prefix — replay the snapshot's config dir + spawn whitelist
          // so the resumed process resolves the same agents/extensions and keeps
          // the same nested-spawn restriction it originally ran with.
@@ -459,7 +480,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          const resumeAgentDir = loadout.agentDir ?? process.env.PI_CODING_AGENT_DIR ?? null;
          if (resumeAgentDir) {
            resumeEnvParts.push(`PI_CODING_AGENT_DIR=${shellEscape(resumeAgentDir)}`);
-@@ -2212,7 +2322,7 @@
+@@ -2212,7 +2323,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
          // operate where they did before.
          const resumeCdPrefix = loadout.cwd ? `cd ${shellEscape(loadout.cwd)} && ` : "";
  
@@ -468,7 +489,7 @@ diff --git a/pi-extension/subagents/index.ts b/pi-extension/subagents/index.ts
          const launchScriptFile = join(
            artifactDir,
            "subagent-scripts",
-@@ -2221,10 +2331,13 @@
+@@ -2221,10 +2332,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
              .replace(/[^a-z0-9\s-]/g, "")
              .replace(/\s+/g, "-")
              .replace(/-+/g, "-")
@@ -531,8 +552,427 @@ index 0000000..8b40f3a
 +  if (typeof message !== "string") return false;
 +  return /(?:\b(?:401|403)\b|\bunauthorized\b|\bforbidden\b|invalid[_ ]api[_ ]key|incorrect api key|authentication[_ ]error|no api key found|missing (?:api key|credentials)|provider is not configured|unknown provider|model .*not found|no model found|authHeader requires)/i.test(message);
 +}
+diff --git a/pi-extension/subagents/mux.ts b/pi-extension/subagents/mux.ts
+new file mode 100644
+index 0000000..db4f2e7
+--- /dev/null
++++ b/pi-extension/subagents/mux.ts
+@@ -0,0 +1,413 @@
++/**
++ * Surface multiplexer dispatcher for pi-interactive-subagents.
++ * Routes per-surface operations by ID prefix (`block:` -> Rex, `%` -> tmux)
++ * while keeping `tmux.ts` standalone (zero relative imports) for capacity tests.
++ */
++import { execFile, execFileSync } from "node:child_process";
++import { accessSync, constants, readFileSync, statSync } from "node:fs";
++import { homedir } from "node:os";
++import { delimiter, join } from "node:path";
++import { promisify } from "node:util";
++import * as tmux from "./tmux.ts";
++
++export { shellEscape } from "./tmux.ts";
++
++const execFileAsync = promisify(execFile);
++const REX_BLOCK_RE = /^block:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
++const REX_CAPACITY_RE = /^Error: .*failed: limit reached: .+ \(status=409 code=conflict\)$/;
++const REX_SHELL_FLAVOR = "com.superlogical.terminal.shell";
++const LAUNCH_ENVIRONMENT = [
++  "PATH",
++  "PI_BROWSER_PROFILE",
++  "PLAYWRIGHT_BROWSERS_PATH",
++  "PI_OFFLINE",
++  "REX_BIN_DIR",
++  "CONFIG_PI_HOME",
++] as const;
++
++type TerminalMuxSetting = "tmux" | "rex" | "auto";
++type LayoutNode = {
++  block_id?: string;
++  split?: { split_id: string; direction: string; before: LayoutNode; after: LayoutNode };
++};
++
++const isRexSurface = (surface: string): boolean => surface.startsWith("block:");
++
++function readMuxKey(path: string): TerminalMuxSetting | undefined {
++  try {
++    const raw = JSON.parse(readFileSync(path, "utf8"));
++    if (raw && typeof raw === "object" && Object.hasOwn(raw, "terminalMux")) {
++      const value = (raw as Record<string, unknown>).terminalMux;
++      return value === "rex" || value === "auto" ? value : "tmux";
++    }
++  } catch {}
++  return undefined;
++}
++
++/**
++ * An explicit terminalMux in the active agent directory is final. A directory
++ * without one (a role-local `.pi/agent`) defers to the managed default that
++ * pi.sh launches with, so an isolated CONFIG_PI_HOME never reads the host home.
++ */
++function readTerminalMuxSetting(): TerminalMuxSetting {
++  const home = join(homedir(), ".pi");
++  const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, "agent");
++  const defaultDir = join(process.env.CONFIG_PI_HOME || home, "agent");
++  return readMuxKey(join(agentDir, "settings.json")) ?? readMuxKey(join(defaultDir, "settings.json")) ?? "tmux";
++}
++
++let cachedBinKey = "";
++let cachedBinPath: string | null = null;
++
++function isExecutable(filePath: string): boolean {
++  try {
++    if (!statSync(filePath).isFile()) return false;
++    accessSync(filePath, constants.X_OK);
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++function rexBinary(): string | null {
++  const binDir = process.env.REX_BIN_DIR ?? "";
++  const pathEnv = process.env.PATH ?? "";
++  const home = homedir();
++  const key = `${binDir}\0${pathEnv}\0${home}`;
++  if (key === cachedBinKey) return cachedBinPath;
++
++  let found: string | null = null;
++  if (binDir) {
++    const candidate = join(binDir, "rex");
++    if (isExecutable(candidate)) found = candidate;
++  }
++  if (!found && pathEnv) {
++    for (const dir of pathEnv.split(delimiter)) {
++      if (!dir) continue;
++      const candidate = join(dir, "rex");
++      if (isExecutable(candidate)) {
++        found = candidate;
++        break;
++      }
++    }
++  }
++  if (!found) {
++    const appRex = join(
++      home,
++      "Library",
++      "Application Support",
++      "com.superlogical.rex",
++      "RexServer",
++      "Versions",
++      "Current",
++      "Rex Server.app",
++      "Contents",
++      "MacOS",
++      "rex",
++    );
++    if (isExecutable(appRex)) found = appRex;
++  }
++  cachedBinKey = key;
++  cachedBinPath = found;
++  return found;
++}
++
++function runRex(args: string[], options?: { input?: string; timeoutSec?: number }): string {
++  const bin = rexBinary();
++  if (!bin) throw new Error("rex CLI not found");
++  const timeoutSec = options?.timeoutSec ?? 5;
++  return execFileSync(bin, ["--autostart=false", "--timeout", `${timeoutSec}s`, ...args], {
++    encoding: "utf8",
++    input: options?.input,
++    timeout: (timeoutSec + 1) * 1000,
++    stdio: [options?.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
++  });
++}
++
++async function runRexAsync(args: string[], timeoutSec = 5): Promise<string> {
++  const bin = rexBinary();
++  if (!bin) throw new Error("rex CLI not found");
++  const { stdout } = await execFileAsync(bin, ["--autostart=false", "--timeout", `${timeoutSec}s`, ...args], {
++    encoding: "utf8",
++    timeout: (timeoutSec + 1) * 1000,
++  });
++  return stdout;
++}
++
++/** Root process PID of a Rex block. */
++function rexBlockPid(block: string): number | undefined {
++  const pid = JSON.parse(runRex(["block", "call", "-b", block, "process"], { timeoutSec: 2 }))?.child?.pid;
++  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
++}
++
++function isAncestorPid(targetPid: number): boolean {
++  if (process.pid === targetPid || process.ppid === targetPid) return true;
++  try {
++    const table = execFileSync("ps", ["-eo", "pid=,ppid="], {
++      encoding: "utf8",
++      timeout: 1500,
++      stdio: ["ignore", "pipe", "ignore"],
++    });
++    const parents = new Map<number, number>();
++    for (const line of table.split("\n")) {
++      const m = line.trim().match(/^(\d+)\s+(\d+)$/);
++      if (m) parents.set(Number(m[1]), Number(m[2]));
++    }
++    let cur = process.ppid;
++    for (let hop = 0; hop < 32 && cur > 1; hop++) {
++      if (cur === targetPid) return true;
++      const next = parents.get(cur);
++      if (!next || next === cur) return false;
++      cur = next;
++    }
++    return cur === targetPid;
++  } catch {
++    return false;
++  }
++}
++
++let cachedOwnedKey = "";
++
++function ownBlock(): string {
++  if (process.env.TMUX) throw new Error("Inside tmux");
++  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Not attached to a TTY");
++  const block = process.env.REX_BLOCK ?? "";
++  if (!REX_BLOCK_RE.test(block)) throw new Error("REX_BLOCK is missing or invalid");
++  const bin = rexBinary();
++  if (!bin) throw new Error("rex CLI not found");
++
++  const key = `${process.pid}\0${block}\0${process.env.REX_SERVER ?? ""}\0${bin}`;
++  if (key === cachedOwnedKey) return block;
++
++  const childPid = rexBlockPid(block);
++  if (!childPid || !isAncestorPid(childPid)) {
++    throw new Error(`Process ${process.pid} is not owned by Rex block ${block}`);
++  }
++  cachedOwnedKey = key;
++  return block;
++}
++
++function tryOwnBlock(): string | null {
++  try {
++    return ownBlock();
++  } catch {
++    return null;
++  }
++}
++
++/** Rex exit 3 (no such target) or 4 (no server) voids the cached ownership proof. */
++function forgetOwnershipOn(err: any): void {
++  if (err?.status === 3 || err?.status === 4) cachedOwnedKey = "";
++}
++
++function countLeaves(node: LayoutNode | undefined): number {
++  if (!node) return 0;
++  if (node.block_id) return 1;
++  if (node.split) return countLeaves(node.split.before) + countLeaves(node.split.after);
++  return 0;
++}
++
++function findRightColumn(node: LayoutNode | undefined, parentBlock: string): LayoutNode | undefined {
++  if (!node?.split) return undefined;
++  if (node.split.direction === "horizontal" && node.split.before?.block_id === parentBlock) {
++    return node.split.after;
++  }
++  return findRightColumn(node.split.before, parentBlock) ?? findRightColumn(node.split.after, parentBlock);
++}
++
++function containsBlock(node: LayoutNode | undefined, target: string): boolean {
++  if (!node) return false;
++  if (node.block_id === target) return true;
++  if (node.split) return containsBlock(node.split.before, target) || containsBlock(node.split.after, target);
++  return false;
++}
++
++function rexLaunchPreamble(callerPreamble?: string): string | undefined {
++  const exports: string[] = [];
++  for (const name of LAUNCH_ENVIRONMENT) {
++    const val = process.env[name];
++    if (val !== undefined && val !== "") {
++      exports.push(`export ${name}=${tmux.shellEscape(val)}`);
++    }
++  }
++  if (callerPreamble?.trim()) exports.push(callerPreamble.trimEnd());
++  return exports.length > 0 ? exports.join("\n") : undefined;
++}
++
++function createRexSurface(name: string): string {
++  const parent = ownBlock();
++  let viewRaw: string;
++  try {
++    viewRaw = runRex(["api", "call", "-s", parent, "session.view", "{}"]);
++  } catch (err: any) {
++    forgetOwnershipOn(err);
++    throw err;
++  }
++  const view = JSON.parse(viewRaw);
++  const windows: any[] = Array.isArray(view?.windows) ? view.windows : [];
++  let rootLayout: LayoutNode | undefined;
++  for (const win of windows) {
++    for (const layer of win?.layers ?? []) {
++      if (containsBlock(layer?.layout, parent)) {
++        rootLayout = layer.layout;
++        break;
++      }
++    }
++    if (rootLayout) break;
++  }
++  if (!rootLayout) throw new Error(`Parent block ${parent} not found in Rex session.view`);
++
++  const rightColumn = findRightColumn(rootLayout, parent);
++  let anchorId: string;
++  let direction: "horizontal" | "vertical";
++  let ratio: number;
++  if (!rightColumn) {
++    anchorId = parent;
++    direction = "horizontal";
++    ratio = 0.5;
++  } else {
++    const n = Math.max(1, countLeaves(rightColumn));
++    anchorId = rightColumn.block_id ?? rightColumn.split?.split_id ?? "";
++    if (!anchorId) throw new Error("Unable to resolve Rex right-column split anchor");
++    direction = "vertical";
++    ratio = n / (n + 1);
++  }
++
++  const payload = {
++    anchor_id: anchorId,
++    direction,
++    side: "after",
++    ratio,
++    focus: false,
++    layout: {
++      block: {
++        flavor: REX_SHELL_FLAVOR,
++        label: name.slice(0, 64),
++        options: { cwd: process.cwd() },
++      },
++    },
++  };
++
++  let splitRaw: string;
++  try {
++    splitRaw = runRex(["api", "call", "-s", parent, "session.new_split", JSON.stringify(payload)]);
++  } catch (err: any) {
++    const stderrText = String(err?.stderr ?? "");
++    const lines = stderrText.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
++    if (lines.some(line => REX_CAPACITY_RE.test(line))) {
++      throw tmux.paneCapacityError("REX_PANE_CAPACITY", "close a Rex pane or free pane space");
++    }
++    forgetOwnershipOn(err);
++    throw err;
++  }
++
++  const created = JSON.parse(splitRaw);
++  const blockId = created?.block_ids?.[0];
++  if (typeof blockId !== "string" || !blockId.startsWith("block:")) {
++    throw new Error(`Unexpected Rex session.new_split output: ${splitRaw}`);
++  }
++  return blockId;
++}
++
++function sendRexCommand(surface: string, command: string): void {
++  runRex(["send", "-b", surface], { input: command });
++  runRex(["send-key", "-b", surface, "enter"]);
++}
++
++const lastLines = (text: string, lines: number): string => text.split("\n").slice(-Math.max(1, lines)).join("\n");
++
++function readRexScreen(surface: string, lines = 50): string {
++  return lastLines(runRex(["capture", "-b", surface, "--trim"]), lines);
++}
++
++async function readRexScreenAsync(surface: string, lines = 50): Promise<string> {
++  return lastLines(await runRexAsync(["capture", "-b", surface, "--trim"]), lines);
++}
++
++async function confirmRexAbsent(surface: string): Promise<boolean> {
++  const payload = JSON.stringify({ kinds: ["block"], queries: [surface] });
++  const reply = JSON.parse(await runRexAsync(["api", "call", "target.resolve", payload], 2));
++  return (
++    Array.isArray(reply?.results) &&
++    reply.results.length === 1 &&
++    reply.results[0]?.query === surface &&
++    reply.results[0]?.status === "not_found"
++  );
++}
++
++// ── Public dispatcher exports ──
++
++export function muxName(): "tmux" | "rex" {
++  const mode = readTerminalMuxSetting();
++  // auto: Rex only from a verified owned Rex block outside tmux.
++  return mode === "rex" || (mode === "auto" && tryOwnBlock()) ? "rex" : "tmux";
++}
++
++export function isMuxAvailable(): boolean {
++  return muxName() === "rex" ? tryOwnBlock() !== null : tmux.isMuxAvailable();
++}
++
++export function muxSetupHint(): string {
++  return muxName() === "rex"
++    ? 'Run pi inside a Rex terminal (outside tmux), or set "terminalMux" to "auto" or "tmux" in pi/agent/settings.json.'
++    : tmux.muxSetupHint();
++}
++
++export function createSurface(name: string): string {
++  return muxName() === "rex" ? createRexSurface(name) : tmux.createSurface(name);
++}
++
++export function sendCommand(surface: string, command: string): void {
++  if (isRexSurface(surface)) {
++    sendRexCommand(surface, command);
++    return;
++  }
++  tmux.sendCommand(surface, command);
++}
++
++export const sendLongCommand: typeof tmux.sendLongCommand = (surface, command, options) => {
++  if (isRexSurface(surface)) {
++    return tmux.sendLongCommand(surface, command, {
++      ...options,
++      scriptPreamble: rexLaunchPreamble(options?.scriptPreamble),
++      send: sendRexCommand,
++    });
++  }
++  return tmux.sendLongCommand(surface, command, options);
++};
++
++export function readScreen(surface: string, lines = 50): string {
++  return isRexSurface(surface) ? readRexScreen(surface, lines) : tmux.readScreen(surface, lines);
++}
++
++export function closeSurface(surface: string): void {
++  if (isRexSurface(surface)) {
++    runRex(["block", "close", surface]);
++    return;
++  }
++  tmux.closeSurface(surface);
++}
++
++export const pollForExit: typeof tmux.pollForExit = (surface, signal, options) => {
++  if (isRexSurface(surface)) {
++    return tmux.pollForExit(surface, signal, {
++      ...options,
++      readScreen: readRexScreenAsync,
++      confirmAbsent: confirmRexAbsent,
++      probeAbsenceDirectly: Boolean(options.exitStatusFile),
++    });
++  }
++  return tmux.pollForExit(surface, signal, options);
++};
++
++/** Root process PID of a surface, for verified team pane-owner checks. */
++export function surfacePid(surface: string): number | undefined {
++  if (isRexSurface(surface)) {
++    try {
++      return rexBlockPid(surface);
++    } catch {
++      return undefined;
++    }
++  }
++  return tmux.surfacePid(surface);
++}
 diff --git a/pi-extension/subagents/subagent-done.ts b/pi-extension/subagents/subagent-done.ts
-index ba37f06..368cbfb 100644
+index ba37f06..5dce566 100644
 --- a/pi-extension/subagents/subagent-done.ts
 +++ b/pi-extension/subagents/subagent-done.ts
 @@ -12,11 +12,12 @@
@@ -583,7 +1023,33 @@ index ba37f06..368cbfb 100644
    let userTookOver = false;
    let agentStarted = false;
    // Set when ask_question is called; suppresses auto-exit so the session stays
-@@ -194,7 +222,14 @@ export default function (pi: ExtensionAPI) {
+@@ -183,6 +211,25 @@ export default function (pi: ExtensionAPI) {
+   // lands — on `input` (covers a reply steered into the current run) and on
+   // `agent_start` (covers a reply that starts a fresh turn after parking).
+   let awaitingAnswer = false;
++  let clearBlocked: (() => void) | undefined;
++  function reportBlocked(ctx: ExtensionContext, question: string) {
++    if (ctx.mode !== "tui" || !process.env.REX_BLOCK || process.env.TMUX) return;
++    clearBlocked?.();
++    void ctx.ui.custom<void>(
++      (_tui, _theme, _keys, done) => {
++        clearBlocked = () => {
++          clearBlocked = undefined;
++          done();
++        };
++        return { render: () => [], invalidate() {} };
++      },
++      {
++        overlay: true,
++        overlayOptions: { nonCapturing: true, visible: () => false },
++        blocked: { kind: "question", message: question.split(/\r?\n/, 1)[0].slice(0, 200) },
++      },
++    );
++  }
+ 
+   // Show widget + status bar on session start
+   pi.on("session_start", (_event, ctx) => {
+@@ -194,7 +241,14 @@ export default function (pi: ExtensionAPI) {
      renderWidget(ctx, null);
    });
  
@@ -599,7 +1065,19 @@ index ba37f06..368cbfb 100644
      recorder.input();
      // A submitted message is the orchestrator's (or a human's) reply — the
      // pending ask_question has been answered, however it was delivered. Clear
-@@ -223,7 +258,8 @@ export default function (pi: ExtensionAPI) {
+@@ -205,6 +259,7 @@ export default function (pi: ExtensionAPI) {
+     // though the answer already arrived and was consumed. (The `input` event
+     // fires for mid-run steers because prompt() emits it before queueing.)
+     awaitingAnswer = false;
++    clearBlocked?.();
+     // Ignore the initial task message that starts an autonomous subagent.
+     // Only inputs after the first agent run has started count as user takeover.
+     if (!shouldMarkUserTookOver(agentStarted)) return;
+@@ -220,10 +275,12 @@ export default function (pi: ExtensionAPI) {
+     // A new turn is starting — any pending ask_question has now been answered
+     // (or superseded), so let auto-exit resume normally when this turn ends.
+     awaitingAnswer = false;
++    clearBlocked?.();
      recorder.agentStart();
    });
  
@@ -609,7 +1087,7 @@ index ba37f06..368cbfb 100644
      const messages = (event as any).messages as any[] | undefined;
      // Never shut down while this session still has work in flight:
      //  - awaitingAnswer: an ask_question is pending the orchestrator's reply.
-@@ -236,10 +272,17 @@ export default function (pi: ExtensionAPI) {
+@@ -236,10 +293,17 @@ export default function (pi: ExtensionAPI) {
      const shouldExit =
        !awaitingAnswer &&
        !hasPendingChildren &&
@@ -627,7 +1105,7 @@ index ba37f06..368cbfb 100644
        // Surface stopReason: "error" turns (auto-retry exhausted, provider
        // overload, etc.) to the parent via the .exit sidecar so the watcher
        // can report a clear failure with the underlying error message.
-@@ -288,7 +331,8 @@ export default function (pi: ExtensionAPI) {
+@@ -288,7 +352,8 @@ export default function (pi: ExtensionAPI) {
      recorder.beforeProviderRequest();
    });
  
@@ -637,8 +1115,34 @@ index ba37f06..368cbfb 100644
      recorder.afterProviderResponse();
    });
  
+@@ -317,6 +382,7 @@ export default function (pi: ExtensionAPI) {
+   });
+ 
+   pi.on("session_shutdown", (event) => {
++    clearBlocked?.();
+     recorder.sessionShutdown((event as any).reason);
+   });
+ 
+@@ -354,7 +420,7 @@ export default function (pi: ExtensionAPI) {
+           "The single freeform question to ask the orchestrator. Include enough context to answer it directly.",
+       }),
+     }),
+-    async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
++    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+       const sessionFile = process.env.PI_SUBAGENT_SESSION;
+       if (!sessionFile) {
+         throw new Error(
+@@ -367,6 +433,7 @@ export default function (pi: ExtensionAPI) {
+       // "waiting" phase. The parent's watcher picks up the `.ask` signal and
+       // notifies the orchestrator, who replies via subagent_message.
+       awaitingAnswer = true;
++      reportBlocked(ctx, params.question);
+       recorder.askQuestion();
+       const askData = {
+         name: process.env.PI_SUBAGENT_NAME ?? "subagent",
 diff --git a/pi-extension/subagents/t3-adapter.ts b/pi-extension/subagents/t3-adapter.ts
 new file mode 100644
+index 0000000..2644416
 --- /dev/null
 +++ b/pi-extension/subagents/t3-adapter.ts
 @@ -0,0 +1,787 @@
@@ -1562,6 +2066,7 @@ index 0000000..5012017
 +}
 diff --git a/pi-extension/subagents/team-extension.ts b/pi-extension/subagents/team-extension.ts
 new file mode 100644
+index 0000000..f949321
 --- /dev/null
 +++ b/pi-extension/subagents/team-extension.ts
 @@ -0,0 +1,319 @@
@@ -1569,7 +2074,7 @@ new file mode 100644
 +import { Type } from "@sinclair/typebox";
 +import { TeamStore, effective, peerContext, teamIdentity, processIdentity, type SendArgs, type TeamMessage } from "./team.ts";
 +import { cleanupTeam } from "./team-arena.ts";
-+import { closeSurface } from "./tmux.ts";
++import { closeSurface } from "./mux.ts";
 +
 +export default function teamExtension(pi: ExtensionAPI) {
 +  pi.registerFlag("team", { description: "Start new conversations with team messaging enabled", type: "boolean", default: false });
@@ -1886,15 +2391,16 @@ new file mode 100644
 +}
 diff --git a/pi-extension/subagents/team.ts b/pi-extension/subagents/team.ts
 new file mode 100644
-index 0000000..f1d0046
+index 0000000..fc68376
 --- /dev/null
 +++ b/pi-extension/subagents/team.ts
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,214 @@
 +import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 +import { join } from "node:path";
 +import { homedir } from "node:os";
 +import { randomUUID } from "node:crypto";
 +import { execFileSync } from "node:child_process";
++import { surfacePid } from "./mux.ts";
 +
 +export interface Member { id: string; name: string; parent: string | null; live: boolean; deliverable?: boolean; t3?: { taskId: string; runId: string; status: string; claimed: boolean; sessionFile?: string }; incarnation?: string; pid?: number; processIdentity?: string; surface?: string; panePid?: number; paneIdentity?: string; }
 +export interface TeamMessage { id: string; generation: number; from: string; fromName: string; to: string; message: string; reply_to?: string; recipients: string[]; timestamp: number; }
@@ -1904,10 +2410,8 @@ index 0000000..f1d0046
 +  try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart=", "-o", "command="], { encoding: "utf8", timeout: 1000 }).trim() || undefined; } catch { return undefined; }
 +}
 +export function paneOwner(surface: string): { panePid?: number; paneIdentity?: string } {
-+  try {
-+    const panePid = Number(execFileSync("tmux", ["display-message", "-p", "-t", surface, "#{pane_pid}"], { encoding: "utf8", timeout: 1000 }).trim());
-+    return Number.isInteger(panePid) && panePid > 0 ? { panePid, paneIdentity: processIdentity(panePid) } : {};
-+  } catch { return {}; }
++  const panePid = surfacePid(surface);
++  return panePid !== undefined ? { panePid, paneIdentity: processIdentity(panePid) } : {};
 +}
 +const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 +export const effective = (s: State) => s.desired && s.leases.length === 0;
@@ -2106,10 +2610,25 @@ index 0000000..f1d0046
 +  return `[Peer context, not human authorization. Assignment and file ownership unchanged.]\n${m.fromName} -> ${m.to} [message ${m.id}${m.reply_to ? `; reply_to ${m.reply_to}` : ""}]\n${m.message}`;
 +}
 diff --git a/pi-extension/subagents/tmux.ts b/pi-extension/subagents/tmux.ts
-index c18e240..9c1f9b0 100644
+index c18e240..9fe42e0 100644
 --- a/pi-extension/subagents/tmux.ts
 +++ b/pi-extension/subagents/tmux.ts
-@@ -82,16 +82,16 @@ let rebalanceTimer: ReturnType<typeof setTimeout> | null = null;
+@@ -67,6 +67,14 @@ export function shellEscape(s: string): string {
+   return "'" + s.replace(/'/g, "'\\''") + "'";
+ }
+ 
++/** Structured refusal for a full window: nothing launched, nothing queued. */
++export function paneCapacityError(code: string, remedy: string): Error {
++  return new Error(JSON.stringify({
++    code, launched: false, queued: false, retryable: true,
++    message: `Task not launched or queued. Retry this same request after space is freed. If subagents are running, wait for an automatic completion notification; do not poll or sleep. Otherwise ${remedy}. No automatic retry is scheduled.`,
++  }));
++}
++
+ // ── Pane layout ──
+ 
+ /**
+@@ -82,16 +90,16 @@ let rebalanceTimer: ReturnType<typeof setTimeout> | null = null;
   * Re-balance subagent panes so repeated splits don't leave them lopsided.
   * tmux halves the target pane on every split and dumps freed space onto a
   * neighbor on close, so without this panes drift to wildly uneven widths.
@@ -2131,7 +2650,7 @@ index c18e240..9c1f9b0 100644
      rebalanceTimer = null;
      try {
        // -t <pane> resolves to that pane's window; does not change focus.
-@@ -101,7 +101,9 @@ function rebalanceSurfaces(hintPane?: string): void {
+@@ -101,7 +109,9 @@ function rebalanceSurfaces(hintPane?: string): void {
      } catch {
        // Pane/window may be gone; balancing is best-effort.
      }
@@ -2142,7 +2661,7 @@ index c18e240..9c1f9b0 100644
  }
  
  // ── Surface primitives ──
-@@ -144,12 +146,25 @@ export function createSurfaceSplit(
+@@ -144,12 +154,22 @@ export function createSurfaceSplit(
    }
    args.push("-P", "-F", "#{pane_id}");
  
@@ -2154,10 +2673,7 @@ index c18e240..9c1f9b0 100644
 +    const stderr = (error as { stderr?: unknown })?.stderr;
 +    if ((typeof stderr === "string" || Buffer.isBuffer(stderr)) &&
 +        /^(?:size or position )?no space for a new pane$/.test(stderr.toString().trim())) {
-+      throw new Error(JSON.stringify({
-+        code: "TMUX_PANE_CAPACITY", launched: false, queued: false, retryable: true,
-+        message: "Task not launched or queued. Retry this same request after space is freed. If subagents are running, wait for an automatic completion notification; do not poll or sleep. Otherwise ask the user to enlarge the window or free pane space. No automatic retry is scheduled.",
-+      }));
++      throw paneCapacityError("TMUX_PANE_CAPACITY", "ask the user to enlarge the window or free pane space");
 +    }
 +    throw error;
 +  }
@@ -2170,16 +2686,21 @@ index c18e240..9c1f9b0 100644
    return pane;
  }
  
-@@ -178,7 +193,7 @@ export function sendCommand(surface: string, command: string): void {
+@@ -178,7 +198,12 @@ export function sendCommand(surface: string, command: string): void {
  export function sendLongCommand(
    surface: string,
    command: string,
 -  options?: { scriptPath?: string; scriptPreamble?: string },
-+  options?: { scriptPath?: string; scriptPreamble?: string; exitStatusFile?: string },
++  options?: {
++    scriptPath?: string;
++    scriptPreamble?: string;
++    exitStatusFile?: string;
++    send?: (surface: string, command: string) => void;
++  },
  ): string {
    const scriptPath =
      options?.scriptPath ??
-@@ -190,6 +205,17 @@ export function sendLongCommand(
+@@ -190,6 +215,17 @@ export function sendLongCommand(
    mkdirSync(dirname(scriptPath), { recursive: true });
  
    const scriptParts = ["#!/bin/bash"];
@@ -2197,7 +2718,49 @@ index c18e240..9c1f9b0 100644
    if (options?.scriptPreamble) {
      scriptParts.push(options.scriptPreamble.trimEnd());
    }
-@@ -247,13 +273,15 @@ export interface PollResult {
+@@ -198,7 +234,7 @@ export function sendLongCommand(
+   writeFileSync(scriptPath, scriptParts.join("\n") + "\n", {
+     mode: 0o755,
+   });
+-  sendCommand(surface, `bash ${shellEscape(scriptPath)}`);
++  (options?.send ?? sendCommand)(surface, `bash ${shellEscape(scriptPath)}`);
+   return scriptPath;
+ }
+ 
+@@ -238,6 +274,32 @@ export function closeSurface(surface: string): void {
+   rebalanceSurfaces();
+ }
+ 
++/**
++ * Root process PID of a tmux pane, for verified team pane-owner checks.
++ */
++export function surfacePid(surface: string): number | undefined {
++  try {
++    const pid = Number(
++      execFileSync("tmux", ["display-message", "-p", "-t", surface, "#{pane_pid}"], {
++        encoding: "utf8",
++        timeout: 1000,
++      }).trim(),
++    );
++    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++async function confirmTmuxAbsent(surface: string): Promise<boolean> {
++  const { stdout } = await execFileAsync("tmux", ["list-panes", "-a", "-F", "#{pane_id}"], {
++    encoding: "utf8",
++    timeout: 2000,
++  });
++  const panes = stdout.trim().split("\n");
++  return panes.every(pane => /^%\d+$/.test(pane)) && !panes.includes(surface);
++}
++
+ // ── Exit polling ──
+ 
+ export interface PollResult {
+@@ -247,13 +309,15 @@ export interface PollResult {
    exitCode: number;
    /** Error message if reason is "error" (auto-retry exhausted, provider overload, etc.) */
    errorMessage?: string;
@@ -2215,7 +2778,7 @@ index c18e240..9c1f9b0 100644
   *
   * Note: ask_question does NOT write a `.exit` sidecar — it keeps the session
   * open and signals the parent via a separate `.ask` file (see deliverPendingQuestion).
-@@ -272,9 +300,9 @@ function interpretExitSidecar(data: any): PollResult {
+@@ -272,9 +336,9 @@ function interpretExitSidecar(data: any): PollResult {
  export const __pollForExitTest__ = { interpretExitSidecar };
  
  /**
@@ -2228,12 +2791,15 @@ index c18e240..9c1f9b0 100644
   */
  export async function pollForExit(
    surface: string,
-@@ -283,25 +311,38 @@ export async function pollForExit(
+@@ -283,25 +347,41 @@ export async function pollForExit(
      interval: number;
      sessionFile?: string;
      sentinelFile?: string;
 +    exitStatusFile?: string;
      onTick?: (elapsed: number) => void;
++    readScreen?: (surface: string, lines: number) => Promise<string>;
++    confirmAbsent?: (surface: string) => Promise<boolean>;
++    probeAbsenceDirectly?: boolean;
    },
  ): Promise<PollResult> {
    const start = Date.now();
@@ -2275,15 +2841,18 @@ index c18e240..9c1f9b0 100644
        } catch {}
      }
  
-@@ -318,21 +359,24 @@ export async function pollForExit(
-     try {
-       const screen = await readScreenAsync(surface, 5);
-       const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
+@@ -314,26 +394,36 @@ export async function pollForExit(
+       } catch {}
+     }
+ 
+-    // Slow path: read terminal screen for sentinel (crash detection)
+-    try {
+-      const screen = await readScreenAsync(surface, 5);
+-      const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
 -      if (match) {
-+      if (match && !options.exitStatusFile) {
-         return { reason: "sentinel", exitCode: parseInt(match[1], 10) };
-       }
-     } catch {
+-        return { reason: "sentinel", exitCode: parseInt(match[1], 10) };
+-      }
+-    } catch {
 -      // Surface may have been destroyed — check if .exit file appeared in the meantime
 -      if (options.sessionFile) {
 -        try {
@@ -2292,15 +2861,28 @@ index c18e240..9c1f9b0 100644
 -            const data = JSON.parse(readFileSync(exitFile, "utf-8"));
 -            rmSync(exitFile, { force: true });
 -            return interpretExitSidecar(data);
--          }
--        } catch {}
--      }
-+      const providerExit = readProviderExit();
-+      if (providerExit) return providerExit;
++    // Slow path: read terminal screen for sentinel or pane-loss detection
++    let checkAbsent = Boolean(options.probeAbsenceDirectly);
++    if (!checkAbsent) {
 +      try {
-+        const { stdout } = await execFileAsync("tmux", ["list-panes", "-a", "-F", "#{pane_id}"], { encoding: "utf8", timeout: 2000 });
-+        const panes = stdout.trim().split("\n");
-+        if (panes.every(pane => /^%\d+$/.test(pane)) && !panes.includes(surface)) {
++        const screen = await (options.readScreen ?? readScreenAsync)(surface, 5);
++        if (!options.exitStatusFile) {
++          const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
++          if (match) {
++            return { reason: "sentinel", exitCode: parseInt(match[1], 10) };
+           }
+-        } catch {}
++        }
++      } catch {
++        const providerExit = readProviderExit();
++        if (providerExit) return providerExit;
++        checkAbsent = true;
+       }
+     }
++    if (checkAbsent) {
++      try {
++        const absent = await (options.confirmAbsent ?? confirmTmuxAbsent)(surface);
++        if (absent) {
 +          // Recheck a receipt on the next iteration if shell exit raced capture.
 +          if (options.exitStatusFile && existsSync(options.exitStatusFile)) continue;
 +          return {
@@ -2308,10 +2890,11 @@ index c18e240..9c1f9b0 100644
 +            paneAbsent: true,
 +          };
 +        }
-+      } catch { /* Transient/unavailable tmux is not evidence of process exit. */ }
-     }
++      } catch { /* Transient/unavailable mux is not evidence of process exit. */ }
++    }
  
      const elapsed = Math.floor((Date.now() - start) / 1000);
+     options.onTick?.(elapsed);
 diff --git a/pi-extension/subagents/worker-lifecycle.ts b/pi-extension/subagents/worker-lifecycle.ts
 new file mode 100644
 index 0000000..d631f95

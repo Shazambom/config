@@ -10,7 +10,7 @@ done
 if [[ "$headless" == true ]]; then
   CONFIG_PI_NO_PROMPT=1 "$repo/init.sh" --pi-no-terminal
 else
-  "$repo/init.sh" --pi
+  "$repo/init.sh" --pi-no-terminal
 fi
 # Prefer the user's independently updated Pi. Isolated tests use the lockfile.
 pi_binary="$repo/pi/node_modules/.bin/pi"
@@ -40,17 +40,24 @@ if [[ "$pi_launch_t3" == true ]]; then
   esac
   bash "$repo/pi/rpc-readiness.sh" "$rpc_package" --check >&2
 fi
-if [[ -z "${TMUX:-}" && -t 0 && -t 1 && "$headless" == false ]]; then
-  environment=()
-  for name in PATH PI_CODING_AGENT_DIR PI_BROWSER_PROFILE PLAYWRIGHT_BROWSERS_PATH GOOGLE_SEARCH_API_KEY GOOGLE_CSE_ID; do
-    if printenv "$name" >/dev/null 2>&1; then environment+=(-e "$name=${!name}"); fi
-  done
-  tmux_command=(tmux)
-  if [[ "${TERM_PROGRAM:-}" == iTerm.app ]]; then
-    source "$repo/iterm2/launch.sh"
-    iterm2_prepare_tab_reorder
-    tmux_command+=(-CC)
+if [[ -t 0 && -t 1 && "$headless" == false ]]; then
+  source "$repo/pi/terminal-mux.sh"
+  pi_resolve_terminal_mux "$PI_CODING_AGENT_DIR/settings.json"
+  if [[ "$pi_terminal_mux" == tmux ]]; then
+    pi_setup_tmux_terminal "$repo"
+    if [[ -z "${TMUX:-}" ]]; then
+      environment=()
+      for name in PATH PI_CODING_AGENT_DIR PI_BROWSER_PROFILE PLAYWRIGHT_BROWSERS_PATH GOOGLE_SEARCH_API_KEY GOOGLE_CSE_ID; do
+        if printenv "$name" >/dev/null 2>&1; then environment+=(-e "$name=${!name}"); fi
+      done
+      tmux_command=(tmux)
+      if [[ "${TERM_PROGRAM:-}" == iTerm.app ]]; then
+        source "$repo/iterm2/launch.sh"
+        iterm2_prepare_tab_reorder
+        tmux_command+=(-CC)
+      fi
+      exec "${tmux_command[@]}" new-session -c "$PWD" "${environment[@]}" -- "$pi_binary" "$@"
+    fi
   fi
-  exec "${tmux_command[@]}" new-session -c "$PWD" "${environment[@]}" -- "$pi_binary" "$@"
 fi
 exec "$pi_binary" "$@"

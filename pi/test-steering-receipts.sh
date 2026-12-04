@@ -12,7 +12,8 @@ if [[ -n "${1:-}" ]]; then
   mkdir -p "$1"
   lab="$(cd "$1" && pwd -P)"
 else
-  lab="$(mktemp -d "${TMPDIR:-/tmp}/pi-steering.XXXXXX")"
+  # macOS temporary directories sit behind a symlink; the fixtures compare real paths.
+  lab="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/pi-steering.XXXXXX")" && pwd -P)"
 fi
 printf 'Evidence: %s\n' "$lab"
 # Unix socket limits count bytes, not just the final filename. Evidence may be deep.

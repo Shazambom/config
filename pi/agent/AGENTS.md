@@ -82,7 +82,7 @@ are not automatically executed by Pi's prompt templates.
 ## Delegation
 
 pi-interactive-subagents runs agents asynchronously through the selected host.
-Terminal Pi uses tmux panes; `--t3` uses native T3 threads automatically through
+Terminal Pi uses the selected terminal multiplexer (tmux or Rex); `--t3` uses native T3 threads automatically through
 our subagent facade. Use subagents_list to discover profiles, subagent to launch,
 and subagent_message with the child's name to send guidance or resume it.
 For already requested or authorized delegation, do not ask for extra permission
