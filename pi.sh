@@ -58,6 +58,8 @@ if [[ -t 0 && -t 1 && "$headless" == false ]]; then
       fi
       exec "${tmux_command[@]}" new-session -c "$PWD" "${environment[@]}" -- "$pi_binary" "$@"
     fi
+  else
+    bash "$repo/rex/setup.sh"
   fi
 fi
 exec "$pi_binary" "$@"

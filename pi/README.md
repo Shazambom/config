@@ -37,6 +37,13 @@ in overlays; Cmd+V uses native paste. Copy does not fall back to Ctrl+C, and dra
 does not auto-copy. Ctrl+C retains its normal clear/exit behavior. The native Ctrl+X
 copy action remains available.
 
+In Rex, Pi captures the mouse, so a highlight is Pi's own and Rex has nothing to
+copy. `rex/rex.lua` binds Cmd+C to write Pi's copy key (Kitty `CSI 99;9u`) into
+the block while Pi reports itself there, and to Rex's native copy everywhere else. `rex/setup.sh` deploys it to
+`~/.config/portable-pi/rex.lua` and loads it from the user's own Rex `init.lua`,
+which keeps any bindings already there. `bash rex/test.sh` checks deployment, the
+decision and the bytes Pi receives against a private Rex server.
+
 `./init.sh --pi` configures iTerm2's saved `tmux` profile and updates existing
 integrated panes, removing the old Command C/V forwarding mappings. Click/drag
 reporting is disabled while mouse-wheel reporting remains enabled. This affects

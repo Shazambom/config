@@ -69,8 +69,9 @@ export CONFIG_PI_GLOBAL_PREFIX="$pi_global_prefix"
     if [[ "$terminal_mux" != rex ]]; then
       pi_setup_tmux_terminal "$repo"
     fi
-    if [[ "$terminal_mux" != tmux ]] && ! pi_rex_command >/dev/null 2>&1; then
-      pi_rex_missing_hint
+    if [[ "$terminal_mux" != tmux ]]; then
+      bash "$repo/rex/setup.sh"
+      pi_rex_command >/dev/null 2>&1 || pi_rex_missing_hint
     fi
   fi
   if [[ "$CONFIG_PI_GLOBAL_NEEDS_NODE" == 1 ]]; then

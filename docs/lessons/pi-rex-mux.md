@@ -77,9 +77,46 @@ confirmed twenty defects. The ones worth remembering:
 - Block absence is only `target.resolve` returning `not_found`. A CLI error or a
   paused server is uncertainty, not exit.
 
+## Copy and status in Rex
+
+- A first hand test of "the Rex integration" ran entirely in tmux: `terminalMux`
+  was `tmux`, so `pi` started tmux inside the Rex window. Check the session's
+  owner record (`location`) before believing a Rex test exercised Rex.
+- Pi reports program status (OSC 7501) only after the terminal answers its
+  support query. tmux swallows both, so Rex shows nothing for Pi inside tmux.
+- Cmd+C did not copy from Pi in Rex. Pi's fullscreen mode owns the highlight and
+  copies on a `super+c` key event; Rex keeps Cmd+C for its native copy, which has
+  no selection. `rex/rex.lua` handles Cmd+C in a config action: while the
+  block's program status names `pi` it writes `CSI 99;9u` into the block with
+  the terminal `write` method, otherwise it queues the client's `pane.copy`.
+- Two earlier versions loaded cleanly, passed a decision-only test and did not
+  copy for the user: queuing the client's `pane.send_key { key = "cmd+c" }`,
+  and a function binding that returned false so Rex would pass the key through.
+  Neither delivery was ever observed. Writing the bytes server-side was, in the
+  real app: a system-level Cmd+C in a pane reporting `app=pi` produced exactly
+  `CSI 99;9u`, and Cmd+A then Cmd+C in a plain pane put its text on the
+  clipboard. Copying a real Pi highlight this way was left for the user to confirm.
+- Driving the real Rex app from a script: System Events keystrokes need
+  Accessibility permission for the host app; the app shows Rex "windows" as
+  tabs of one OS window, so `rex run` without `--split` lands in a tab that is
+  not visible and keys go to whatever pane is; split below the visible block,
+  then check frontmost app and focused block immediately before each key. Two
+  unguarded letters were typed into the user's own session before this was
+  understood. `rex -C <app> do …` is refused unless Remote Control is on.
+- `rex.log` in a key-triggered action is not in `rex server logs`. A temporary
+  `rex.exec` append to a file showed that a real key press runs the bound action
+  with `origin = "key"` and the focused `block_id`.
+- Rex API facts that were not obvious: a config action cannot call a client
+  action directly, it queues one with `rex.client.queue` from inside
+  `rex.action`; `rex.block.call` needs a block in context, so a CLI test must
+  pass `rex do <action> -b <block>`; `dofile` works in `init.lua`.
+- The user asked for Ctrl+C at first, then corrected it: follow the macOS
+  defaults. Cmd+C copies, Ctrl+C interrupts. Do not make Ctrl+C copy.
+
 ## Verify
 
 ```
+bash rex/test.sh
 bash pi/tests/rex/lab.sh self-test
 bash pi/test-rex-subagents.sh
 bash pi/test-rex-lifecycle.sh
@@ -95,6 +132,9 @@ The Rex suites need the Rex CLI and report `BLOCKED` without it.
 - Everything above ran against a headless private server with a scripted app
   client. Behavior in the Rex desktop app (real windows, focus, resize, quitting
   the app) has not been checked by hand.
+- No automated test presses a key in the Rex app. `rex/test.sh` proves the
+  decision and the bytes written; the app-level checks above were run by hand
+  through System Events and are not repeatable in CI.
 - Linux is untested. Rex discovery falls back to a macOS application path.
 - Rex 1.0.1 has no tail read: `rex capture` and the block `format` method both
   return the whole scrollback. A child without an exit receipt (Claude CLI) is

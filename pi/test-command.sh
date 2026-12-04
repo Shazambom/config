@@ -10,14 +10,14 @@ source "$repo/pi/jq.sh"
 ensure_pi_jq
 export HOME="$test_dir/home" PATH="$test_dir/bin:$PATH"
 unset CONFIG_PI_HOME TMUX REX_BLOCK REX_BIN_DIR REX_SERVER
-mkdir -p "$HOME" "$test_dir/bin" "$test_dir/package/dist/bundle" "$test_dir/repo quote's/pi" "$test_dir/repo quote's/tmux" "$test_dir/repo quote's/iterm2"
+mkdir -p "$HOME" "$test_dir/bin" "$test_dir/package/dist/bundle" "$test_dir/repo quote's/pi" "$test_dir/repo quote's/tmux" "$test_dir/repo quote's/iterm2" "$test_dir/repo quote's/rex"
 fixture="$test_dir/repo quote's"
 cp "$repo/pi.sh" "$fixture/pi.sh"
 cp "$repo/pi/command-path.sh" "$repo/pi/install-command.sh" "$repo/pi/launch-args.sh" "$fixture/pi/"
 [[ ! -f "$repo/pi/terminal-mux.sh" ]] || cp "$repo/pi/terminal-mux.sh" "$fixture/pi/"
 cp "$repo/iterm2/launch.sh" "$fixture/iterm2/"
 export PI_TEST_TERM_SETUP_LOG="$test_dir/term-setup"
-for target in tmux/setup.sh iterm2/setup.sh iterm2/runtime.sh; do
+for target in tmux/setup.sh iterm2/setup.sh iterm2/runtime.sh rex/setup.sh; do
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q >> "$PI_TEST_TERM_SETUP_LOG"\n' "$target" > "$fixture/$target"
   chmod +x "$fixture/$target"
 done
@@ -154,6 +154,7 @@ for val in absent '"tmux"'; do
   grep -qx tmux "$PI_TEST_LOG" || fail "terminalMux=$val did not use tmux"
   [[ ! -s "$PI_TEST_REX_LOG" ]] || fail "terminalMux=$val invoked rex"
   grep -qx 'tmux/setup.sh' "$PI_TEST_TERM_SETUP_LOG" || fail "terminalMux=$val skipped terminal setup"
+  if grep -qx 'rex/setup.sh' "$PI_TEST_TERM_SETUP_LOG"; then fail "terminalMux=$val ran Rex setup"; fi
 done
 
 # 2. auto + verified owned REX_BLOCK -> direct CLI exec, skips tmux & terminal setup even if TERM_PROGRAM=iTerm.app.
@@ -163,7 +164,7 @@ write_mux_setting '"auto"'
 run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ TERM_PROGRAM=iTerm.app pi 'auto-rex'"
 grep -qx cli "$PI_TEST_LOG" || fail 'auto + owned Rex block did not exec CLI directly'
 grep -Fxq 'auto-rex' "$PI_TEST_LOG" || fail 'auto + owned Rex block lost arguments'
-[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'auto + owned Rex block ran tmux/iTerm2 setup'
+[[ "$(< "$PI_TEST_TERM_SETUP_LOG")" == rex/setup.sh ]] || fail 'auto + owned Rex block must run Rex setup only'
 grep -q -- '--autostart=false' "$PI_TEST_REX_LOG" || fail 'rex verification omitted --autostart=false'
 
 # 3. auto + unowned/missing/failed/foreign/TMUX -> falls back to tmux cleanly.
@@ -189,7 +190,7 @@ write_mux_setting '"rex"'
 : > "$PI_TEST_TERM_SETUP_LOG"
 run_tty "REX_BLOCK='$valid_block' PI_TEST_REX_PID=\$\$ pi 'rex-owned'"
 grep -qx cli "$PI_TEST_LOG" || fail 'rex + owned block did not exec CLI directly'
-[[ ! -s "$PI_TEST_TERM_SETUP_LOG" ]] || fail 'rex + owned block ran tmux/iTerm2 setup'
+[[ "$(< "$PI_TEST_TERM_SETUP_LOG")" == rex/setup.sh ]] || fail 'rex + owned block must run Rex setup only'
 
 # 5. rex outside verified block or inside TMUX -> fail-closed exit 1 with hint, zero tmux/CLI launch.
 for case_env in \
